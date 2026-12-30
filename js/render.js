@@ -1,0 +1,233 @@
+// Drawing kit shared by every template. Everything is laid out on a 1080 x 1920 stage.
+export const W = 1080, H = 1920;
+export const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+export const out = (x, p = 4) => 1 - (1 - clamp(x)) ** p;          // fast start, soft landing
+export const inout = x => (x = clamp(x), x < .5 ? 8 * x ** 4 : 1 - (-2 * x + 2) ** 4 / 2);
+export const back = x => { x = clamp(x) - 1; return 1 + 2.7 * x ** 3 + 1.7 * x * x; }; // overshoots a little
+export const hash = i => { const s = Math.sin(i * 91.7 + 3.1) * 43758.5453; return s - Math.floor(s); };
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+let grainTile;
+function grain() {
+  if (grainTile) return grainTile;
+  grainTile = mk(256, 256); const c = grainTile.getContext('2d'), d = c.createImageData(256, 256);
+  for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = 60 + Math.random() * 135; d.data[i + 3] = 255; }
+  c.putImageData(d, 0, 0); return grainTile;
+}
+
+export class Kit {
+  constructor(canvas) { this.cv = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.tmp = {}; }
+  layer(name) { // scratch canvas at the output size
+    const { width: w, height: h } = this.cv; let l = this.tmp[name];
+    if (!l || l.width !== w || l.height !== h) { l = this.tmp[name] = mk(w, h); }
+    const c = l.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.clearRect(0, 0, w, h);
+    c.setTransform(w / W, 0, 0, h / H, 0, 0); return c;
+  }
+  draw(project, t, frame) {
+    const { c, cv } = this; this.t = t; this.g = project.grid; this.frame = frame;
+    c.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+    const p = this.g.pos(t); this.p = p; this.hit = Math.exp(-(t - this.g.at(Math.floor(p))) * 9); // 1 on the beat, then decays
+    for (const s of project.scenes) if (p >= s.from && p < s.to) { c.save(); s.draw(this, p - s.from, s.to - s.from); c.restore(); }
+    const v = project.voice, u = v && t - v.at;
+    if (v && u >= 0) { const ph = v.phrases.findLast(x => u >= x[0].a - .06); if (ph && u < ph.end) { c.save(); project.tpl.caption(this, ph, ph.findLastIndex(w => u >= w.a - .06), u, project.accent, v.phrases.indexOf(ph)); c.restore(); } }
+  }
+  // Kinetic type: every line fills the width, and share[] says how tall each one is.
+  stretch(L, x, y, w, h, font, col, share, o = {}) {
+    const c = o.ctx || this.c, gap = o.gap ?? 24, tot = share.reduce((a, b) => a + b, 0) || 1, H1 = h - gap * (L.length - 1); let yy = y; c.save(); c.font = font.replace('$', 200); c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.fillStyle = col;
+    L.forEach((s, i) => { const m = c.measureText(s), hh = H1 * share[i] / tot; if (hh > 2) { c.save(); c.translate(x, yy + hh); c.scale(w / Math.max(1, m.actualBoundingBoxRight + m.actualBoundingBoxLeft), hh / Math.max(1, m.actualBoundingBoxAscent)); c.fillText(s, m.actualBoundingBoxLeft, 0); c.restore(); } yy += hh + gap; }); c.restore();
+  }
+  // The clip as a printed halftone: one ink, one paper.
+  dots(shot, ink, paper, step = 24, z = 1.15) {
+    const f = this.frame(shot, this.t), c = this.c, nx = Math.ceil(W / step) + 1, ny = Math.ceil(H / step) + 1; this.fill(paper); if (!f) return; let s = this.tmp.dot; if (!s || s.width !== nx) { s = this.tmp.dot = mk(nx, ny); s.getContext('2d', { willReadFrequently: true }); }
+    const q = s.getContext('2d'), k = Math.max(nx / f.w, ny / f.h) * z; q.drawImage(f.src, (nx - f.w * k) / 2, (ny - f.h * k) / 2, f.w * k, f.h * k); const d = q.getImageData(0, 0, nx, ny).data; let lo = 1, hi = 0; for (let i = 0; i < d.length; i += 4) { const l = (d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11) / 255; lo = Math.min(lo, l); hi = Math.max(hi, l); } hi = Math.max(hi, lo + .15); c.fillStyle = ink; c.beginPath();
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const i = (y * nx + x) * 4, l = (((d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11) / 255 - lo) / (hi - lo)) ** .6, r = step * .74 * Math.sqrt(clamp(1.08 - l * 1.15)); if (r > 1) { const X = x * step + (y % 2) * step / 2 - step / 2, Y = y * step; c.moveTo(X + r, Y); c.arc(X, Y, r, 0, 6.3); } } c.fill();
+  }
+  // A picture broken into triangles that fly apart as e goes 0 to 1.
+  shards(shot, e, o = {}) {
+    if (e >= 1) return; const main = this.c; this.c = this.layer('shard'); this.img(shot, 0, 0, W, H, o); this.c = main; const c = main, nx = 4, ny = 7, pt = (i, j) => [i / nx * W + (i % nx ? (hash(i * 31 + j) - .5) * 210 : 0), j / ny * H + (j % ny ? (hash(i * 17 + j * 5 + 9) - .5) * 210 : 0)];
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) for (const T of [[pt(i, j), pt(i + 1, j), pt(i, j + 1)], [pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)]]) {
+      const x = (T[0][0] + T[1][0] + T[2][0]) / 3, y = (T[0][1] + T[1][1] + T[2][1]) / 3, h = hash(x + y), g = Math.max(0, e), d = g * (700 + 1100 * h); c.save(); c.translate(x + (x - W / 2) / 540 * d, y + (y - H / 2) / 960 * d + 900 * g * g); c.rotate((h - .5) * 7 * g); const z = 1 + g * (h > .6 ? 1.6 : -.5); c.scale(z, z); c.translate(-x, -y);
+      c.beginPath(); T.forEach(p => c.lineTo(p[0], p[1])); c.closePath(); c.save(); c.clip(); c.drawImage(this.tmp.shard, 0, 0, W, H); if (g) { c.fillStyle = h > .5 ? '#ffffff' : '#000000'; c.globalAlpha = .28 * clamp(g * 4) * h; c.fillRect(0, 0, W, H); } c.restore(); if (o.crack) { c.strokeStyle = '#fff'; c.globalAlpha = o.crack; c.lineWidth = 3; c.stroke(); } c.restore();
+    }
+  }
+  fill(col, a = 1, mode = 'source-over', x = 0, y = 0, w = W, h = H) { const c = this.c; c.save(); c.globalAlpha *= a; c.globalCompositeOperation = mode; c.fillStyle = col; c.fillRect(x, y, w, h); c.restore(); }
+  // A clip cropped to fill a box. z zoom, dx/dy pan, r tilt, mono, punch (contrast), tint [colour, mode, alpha]
+  img(shot, x = 0, y = 0, w = W, h = H, o = {}) {
+    const f = this.frame(shot, this.t), c = this.c; c.save(); c.globalAlpha *= o.a ?? 1;
+    c.beginPath(); o.rad ? c.roundRect(x, y, w, h, o.rad) : c.rect(x, y, w, h); c.clip();
+    if (f) {
+      const k = clamp((this.t - shot.t0) / (shot.t1 - shot.t0)), z = (o.z ?? 1) * (shot.clip.kind === 'image' ? 1.02 + .1 * k : 1), s = Math.max(w / f.w, h / f.h) * z;
+      const put = () => c.drawImage(f.src, -f.w * s / 2, -f.h * s / 2, f.w * s, f.h * s);
+      c.save(); c.translate(x + w / 2 + (o.dx || 0), y + h / 2 + (o.dy || 0)); c.rotate(o.r || 0); if (o.flip) c.scale(-1, 1); put();
+      if (o.punch) { c.globalAlpha *= o.punch; c.globalCompositeOperation = 'soft-light'; put(); } c.restore();
+    } else { c.fillStyle = '#222'; c.fillRect(x, y, w, h); }
+    if (o.mono) this.fill('#808080', o.mono === true ? 1 : o.mono, 'saturation', x, y, w, h);
+    if (o.tint) this.fill(o.tint[0], o.tint[2] ?? 1, o.tint[1], x, y, w, h);
+    c.restore();
+  }
+  copy() { const l = this.layer('copy'); l.setTransform(1, 0, 0, 1, 0, 0); l.drawImage(this.cv, 0, 0); return this.tmp.copy; }
+  raw(fn) { const c = this.c; c.save(); c.setTransform(1, 0, 0, 1, 0, 0); fn(c, this.cv.width, this.cv.height); c.restore(); }
+  split(px) { // red and cyan pulled apart
+    if (px < 1) return; const src = this.copy(), k = this.cv.width / W;
+    const part = (n, col) => { const l = this.layer(n); l.setTransform(1, 0, 0, 1, 0, 0); l.drawImage(src, 0, 0); l.globalCompositeOperation = 'multiply'; l.fillStyle = col; l.fillRect(0, 0, src.width, src.height); return this.tmp[n]; };
+    const r = part('r', '#f00'), b = part('b', '#0ff');
+    this.raw((c, w, h) => { c.globalAlpha = 1; c.fillStyle = '#000'; c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'lighter'; c.drawImage(r, -px * k, 0); c.drawImage(b, px * k, 0); });
+  }
+  streak(px, n = 6) { // sideways motion blur
+    if (px < 2) return; const s = this.copy(), k = this.cv.width / W; this.raw(c => { for (let i = 1; i <= n; i++) { c.globalAlpha = 1 / (i + 1); c.drawImage(s, (i / n - .5) * px * k, 0); } });
+  }
+  rush(a, n = 5) { // zoom blur
+    if (a < .01) return; const s = this.copy(); this.raw((c, w, h) => { for (let i = 1; i <= n; i++) { const z = 1 + a * i / n; c.globalAlpha = 1 / (i + 1); c.drawImage(s, w / 2 - w * z / 2, h / 2 - h * z / 2, w * z, h * z); } });
+  }
+  shake(px) { const i = Math.floor(this.t * 30); this.c.translate((hash(i) - .5) * px * 2, (hash(i + 500) - .5) * px * 2); }
+  grain(a = .16) { const i = Math.floor(this.t * 24), c = this.c; c.save(); c.globalAlpha = a; c.globalCompositeOperation = 'overlay'; for (let y = -512 * hash(i); y < H; y += 512) for (let x = -512 * hash(i + 77); x < W; x += 512) c.drawImage(grain(), x, y, 512, 512); c.restore(); }
+  leak(a = .5) { const c = this.c, x = W * (.5 + .7 * Math.sin(this.t * .9)), g = c.createRadialGradient(x, 200, 0, x, 200, 1100); g.addColorStop(0, '#ff8a3c'); g.addColorStop(.5, '#d6452f66'); g.addColorStop(1, '#00000000'); this.fill(g, a, 'screen'); }
+  shade(a = .6) { const g = this.c.createLinearGradient(0, H * .5, 0, H); g.addColorStop(0, '#0000'); g.addColorStop(1, '#000'); this.fill(g, a); }
+  text(s, x, y, font, px, col, o = {}) { // one line, shrunk to fit o.max
+    const c = this.c; c.save(); c.font = font.replace('$', px); const w = c.measureText(s).width; if (o.max && w > o.max) c.font = font.replace('$', px * o.max / w);
+    c.textAlign = o.align || 'center'; c.textBaseline = o.base || 'alphabetic'; c.fillStyle = col; c.translate(x, y); c.rotate(o.r || 0); c.scale(o.s ?? 1, o.s ?? 1); c.globalAlpha *= o.a ?? 1; c.fillText(s, 0, 0); c.restore(); return Math.min(w, o.max || w);
+  }
+  // Poster block: each line is stretched to the full width, the block is centred in the box.
+  stack(str, x, y, w, h, font, col, o = {}) {
+    const c = o.ctx || this.c, L = lines(str); c.save(); c.textBaseline = 'alphabetic'; c.textAlign = 'left';
+    const rows = L.map(s => { c.font = font.replace('$', 100); const m = c.measureText(s), px = Math.min(100 * w / Math.max(1, m.width), h * .62 / Math.max(.4, m.actualBoundingBoxAscent / 100)); return { s, px, w: m.width * px / 100, h: m.actualBoundingBoxAscent * px / 100 }; });
+    const gap = o.gap ?? 26, tot = rows.reduce((a, r) => a + r.h, 0), k = Math.min(1, (h - gap * (rows.length - 1)) / tot); let yy = y + (h - tot * k - gap * (rows.length - 1)) / 2;
+    rows.forEach((r, i) => { yy += r.h * k; const e = o.reveal ? o.reveal(i, rows.length) : 1; if (e > 0) { c.save(); c.translate(x + w / 2, yy - r.h * k / 2); const z = o.reveal ? 1 + (1 - e) * .6 : 1; c.scale(z, z); c.globalAlpha *= clamp(e * 3); c.font = font.replace('$', r.px * k); c.fillStyle = col; c.fillText(r.s, -r.w * k / 2, r.h * k / 2); c.restore(); } yy += gap; });
+    c.restore(); return rows.length;
+  }
+}
+export function lines(str) {
+  const w = String(str).trim().split(/\s+/).filter(Boolean); if (w.length <= 3) return w;
+  const n = Math.min(5, Math.ceil(w.length / 2)), goal = w.join(' ').length / n, r = [''];
+  for (const x of w) { if (r.at(-1) && r.at(-1).length + x.length / 2 > goal && r.length < n) r.push(x); else r[r.length - 1] = (r.at(-1) + ' ' + x).trim(); }
+  return r;
+}
+
+// Voice-over words are grouped into phrases at pauses and full stops.
+export function phrases(words) {
+  const r = [[]]; for (const w of words) { const p = r.at(-1), l = p.at(-1); if (l && (/[.!?,]$/.test(l.w) || w.a - l.b > .4 || p.length >= 5)) r.push([w]); else p.push(w); }
+  if (!words.length) return [];
+  r.forEach((p, i) => { p.end = Math.min(p.at(-1).b + .55, r[i + 1] ? r[i + 1][0].a - .06 : 1e9); }); return r;
+}
+// Song plus voice, with the song pulled down while the voice speaks. Used by the preview and the export.
+export function mix(ctx, dest, { song, voice, project }, when, from = 0) {
+  const { grid } = project, dur = grid.dur, s = ctx.createBufferSource(), g = ctx.createGain(), nodes = [s]; s.buffer = song; s.connect(g).connect(dest); const at = t => when + t - from, low = .34;
+  const v = voice && project.voice, a = v?.at, z = v && a + voice.duration; g.gain.setValueAtTime(v && from > a - .2 && from < z ? low : 1, when);
+  if (v) { if (from < a - .2) { g.gain.setValueAtTime(1, at(a - .2)); g.gain.linearRampToValueAtTime(low, at(a)); } if (from < z) { g.gain.setValueAtTime(low, at(z)); g.gain.linearRampToValueAtTime(1, at(Math.min(z + .5, dur - .55))); } }
+  if (from < dur - .5) g.gain.setValueAtTime(1, at(dur - .5)); g.gain.linearRampToValueAtTime(0, at(dur)); s.start(when, grid.t0 + from, dur - from);
+  if (v && from < z) { const n = ctx.createBufferSource(), h = ctx.createGain(); n.buffer = voice; h.gain.value = 1.3; n.connect(h).connect(dest); n.start(at(Math.max(a, from)), Math.max(0, from - a)); nodes.push(n); } return nodes;
+}
+
+export function build(tpl, clips, grid, text, accent, voice) {
+  if (voice) text = { ...text, ...tpl.quiet }; // the template's own running text makes room for the captions
+  const shots = [], scenes = [], used = new Map(); let n = 0;
+  const P = {
+    n: grid.n, F: text, accent,
+    shot(from, to, speed = 1) {
+      const clip = clips[n++ % clips.length], k = used.get(clip) || 0; used.set(clip, k + 1);
+      const t0 = Math.max(0, grid.at(from)), t1 = grid.at(to), room = Math.max(0, clip.dur - (t1 - t0) * speed - .1);
+      const s = { key: shots.length, clip, t0, t1, speed, in: ((k * .618 + .08) % 1) * room }; shots.push(s); return s; // spread repeat uses across the clip
+    },
+    scene(from, to, draw) { scenes.push({ from, to, draw }); }
+  };
+  tpl.build(P); return { tpl, grid, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), at: Math.max(.1, Math.min(grid.at(4), grid.dur - voice.dur - .3)) } };
+}
+const srcTime = (s, t) => { const x = s.in + Math.max(0, t - s.t0) * s.speed, d = s.clip.dur; return isFinite(d) && d > 0 ? x % d : x; };
+
+// ---- frame sources: live preview ----
+export class Live {
+  constructor(res = 360) { this.res = res; this.els = new Map(); this.demo = new Map(); this.free = []; this.playing = false; }
+  still(s, t) {
+    const { clip } = s;
+    if (clip.kind === 'image') return { src: clip.bitmap, w: clip.w, h: clip.h };
+    let d = this.demo.get(clip.id); if (!d) { d = mk(this.res, Math.round(this.res * clip.h / clip.w)); this.demo.set(clip.id, d); }
+    const c = d.getContext('2d'), k = this.res / clip.w; c.setTransform(k, 0, 0, k, 0, 0); clip.draw(c, srcTime(s, t)); return { src: d, w: d.width, h: d.height };
+  }
+  sync(project, t, playing) { // get the video elements that are about to be needed in place
+    const want = project.shots.filter(s => s.clip.kind === 'video' && t > s.t0 - 1.1 && t < s.t1 + .02).slice(0, 8);
+    for (const [s, v] of this.els) if (!want.includes(s)) { v.pause(); this.els.delete(s); this.free.push(v); }
+    for (const s of want) {
+      let v = this.els.get(s);
+      if (!v) {
+        const i = this.free.findIndex(f => f.dataset.id === s.clip.id); v = i >= 0 ? this.free.splice(i, 1)[0] : null;
+        if (!v) { if (this.free.length > 3) { const o = this.free.shift(); o.removeAttribute('src'); o.load(); } v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.clip.url; v.dataset.id = s.clip.id; }
+        v.currentTime = srcTime(s, t); this.els.set(s, v);
+      }
+      const on = playing && t >= s.t0, goal = srcTime(s, t);
+      if (on) { v.playbackRate = s.speed; if (v.paused) v.play().catch(() => {}); if (!v.seeking && Math.abs(v.currentTime - goal) > .3) v.currentTime = goal; }
+      else { if (!v.paused) v.pause(); if (!v.seeking && Math.abs(v.currentTime - goal) > .04) v.currentTime = goal; }
+    }
+  }
+  frame = (s, t) => {
+    if (s.clip.kind !== 'video') return this.still(s, t);
+    const v = this.els.get(s); if (v && v.readyState >= 2 && v.videoWidth) return { src: v, w: v.videoWidth, h: v.videoHeight };
+    return s.clip.poster && { src: s.clip.poster, w: s.clip.poster.width, h: s.clip.poster.height };
+  };
+  drop() { for (const v of [...this.els.values(), ...this.free]) { v.pause(); v.removeAttribute('src'); v.load(); } this.els.clear(); this.free = []; }
+}
+
+// ---- frame sources: export, exact to the frame ----
+export class Exact extends Live {
+  constructor(mb, project, fps) { super(1080); this.mb = mb; this.project = project; this.fps = fps; this.open = new Map(); this.now = new Map(); this.inputs = new Map(); }
+  async track(clip) {
+    if (!this.inputs.has(clip)) this.inputs.set(clip, (async () => {
+      try {
+        const input = new this.mb.Input({ source: new this.mb.BlobSource(clip.file), formats: this.mb.ALL_FORMATS }), tr = await input.getPrimaryVideoTrack();
+        if (!tr || !await tr.canDecode()) { input.dispose(); return null; }
+        const w = await tr.getDisplayWidth(), h = await tr.getDisplayHeight(), k = Math.min(1, 1920 / Math.max(w, h) * (w > h ? 1.6 : 1));
+        return { input, first: await tr.getFirstTimestamp(), sink: new this.mb.CanvasSink(tr, { width: Math.round(w * k / 2) * 2, height: Math.round(h * k / 2) * 2, fit: 'fill', poolSize: 3 }) };
+      } catch { return null; }
+    })());
+    return this.inputs.get(clip);
+  }
+  async prepare(t) {
+    for (const s of this.project.shots) {
+      if (s.clip.kind !== 'video') continue;
+      if (t > s.t1 + .02) { const o = this.open.get(s); if (o) { await o.it?.return?.(); o.v?.removeAttribute('src'); this.open.delete(s); this.now.delete(s); } continue; }
+      if (t < s.t0 - 1e-6) continue;
+      let o = this.open.get(s);
+      if (!o) {
+        const tr = await this.track(s.clip), { fps } = this; let i = Math.round(t * fps);
+        if (tr) o = { it: tr.sink.canvasesAtTimestamps((function* () { for (; ; i++) yield tr.first + srcTime(s, i / fps); })()) };
+        else { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.clip.url; await new Promise((r, j) => { v.onloadeddata = r; v.onerror = () => j(new Error(`${s.clip.name} could not be read`)); }); o = { v }; }
+        this.open.set(s, o);
+      }
+      if (o.it) { const r = (await o.it.next()).value; if (r) this.now.set(s, { src: r.canvas, w: r.canvas.width, h: r.canvas.height }); }
+      else { const { v } = o; await new Promise(r => { const done = () => { clearTimeout(k); r(); }, k = setTimeout(done, 1500); v.onseeked = done; v.currentTime = srcTime(s, t) + .001; }); this.now.set(s, { src: v, w: v.videoWidth, h: v.videoHeight }); }
+    }
+  }
+  frame = (s, t) => s.clip.kind === 'video' ? this.now.get(s) : this.still(s, t);
+  async close() { for (const o of this.open.values()) await o.it?.return?.(); for (const p of this.inputs.values()) (await p)?.input.dispose(); }
+}
+
+export async function exportVideo({ project, song, voice, fps = 30, onProgress, signal }) {
+  const mb = await import('../vendor/mediabunny.js');
+  if (!('VideoEncoder' in window)) throw new Error('This browser cannot make video files. Use a current version of Chrome, Edge or Safari.');
+  const q = { width: W, height: H, bitrate: 10e6 }, vcodec = await mb.getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], q);
+  if (!vcodec) throw new Error('This device has no video encoder the browser can use. Try Chrome on a computer.');
+  const aq = { numberOfChannels: 2, sampleRate: 48000, bitrate: 192e3 };
+  let extra = false; if (!await mb.canEncodeAudio('aac', aq)) try { extra = true; (await import('../vendor/aac-encoder.js')).registerAacEncoder(); } catch { }
+  const run = async acodecs => {
+    const acodec = await mb.getFirstEncodableAudioCodec(acodecs, aq);
+    const cv = mk(W, H), kit = new Kit(cv), src = new Exact(mb, project, fps), dur = project.grid.dur;
+    const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new mb.BufferTarget() });
+    const video = new mb.CanvasSource(cv, { codec: vcodec, bitrate: q.bitrate }); output.addVideoTrack(video, { frameRate: fps });
+    const audio = acodec && new mb.AudioBufferSource({ codec: acodec, bitrate: aq.bitrate }); if (audio) output.addAudioTrack(audio);
+    try {
+      await output.start();
+      if (audio) { // the chosen stretch of the song, with a short fade at the end
+        const oc = new OfflineAudioContext(2, Math.ceil(dur * 48000), 48000), lim = oc.createDynamicsCompressor(); lim.threshold.value = -3; lim.ratio.value = 12; lim.connect(oc.destination); mix(oc, lim, { song, voice, project }, 0); await audio.add(await oc.startRendering()); audio.close();
+      }
+      const n = Math.floor(dur * fps);
+      for (let i = 0; i < n; i++) {
+        if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+        const t = i / fps; await src.prepare(t); kit.draw(project, t, src.frame); await video.add(t, 1 / fps); onProgress?.(i / n);
+        if (i % 6 === 5) await new Promise(r => setTimeout(r));
+      }
+      await output.finalize(); onProgress?.(1);
+      return { blob: new Blob([output.target.buffer], { type: 'video/mp4' }), vcodec, acodec };
+    } catch (e) { await output.cancel().catch(() => { }); throw e; } finally { await src.close(); }
+  };
+  try { return await run(['aac', 'opus']); } catch (e) { if (e.name === 'AbortError' || !extra) throw e; return run(['opus']); } // some sites block the add-on AAC encoder
+}

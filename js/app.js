@@ -1,0 +1,280 @@
+import { analyse, grid, makeGrid, bestStart, demoSong } from './audio.js';
+import { Kit, Live, build, mix, exportVideo } from './render.js';
+import { templates } from './templates.js';
+import { demoClips } from './demo.js';
+import { songs, voices } from './library.js';
+import { align, tidy } from './align.js';
+
+const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const PLAY = 'M7 4v16l13-8z', PAUSE = 'M6 4h4v16H6zM14 4h4v16h-4z';
+const st = { tpl: templates[0], clips: [], song: null, buffer: null, start: 0, len: 15, songId: null, own: false, voiceId: null, voice: null, script: '', nudge: 0, text: {}, accent: {} };
+for (const t of templates) { st.text[t.id] = Object.fromEntries(t.fields.map(([k, , v]) => [k, v])); st.accent[t.id] = t.accents[0]; }
+try { // words and colours are remembered in this browser; files are not
+  const s = JSON.parse(localStorage.getItem('beatfold') || '{}');
+  for (const t of templates) { for (const [k] of t.fields) if (typeof s.text?.[t.id]?.[k] === 'string') st.text[t.id][k] = s.text[t.id][k]; if (t.accents.includes(s.accent?.[t.id])) st.accent[t.id] = s.accent[t.id]; }
+  if (typeof s.script === 'string') st.script = s.script.slice(0, 900);
+  st.tpl = templates.find(t => t.id === s.tpl) || st.tpl; if ([10, 15, 30].includes(s.len)) st.len = s.len;
+} catch { }
+const remember = () => { try { localStorage.setItem('beatfold', JSON.stringify({ tpl: st.tpl.id, len: st.len, text: st.text, accent: st.accent, script: st.script })); } catch { } };
+const say = m => { $('msg').hidden = !m; $('msg').textContent = m || ''; };
+const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+let recorder = null;
+const own = { id: 'own', words: [], dur: 0, buffer: null }, voiceNow = () => st.voiceId === 'own' ? own.buffer && own : voices.find(v => v.id === st.voiceId);
+
+// ---------- template phones ----------
+const demoGrid = makeGrid(Array.from({ length: 33 }, (_, i) => i * 60 / 124));
+const seen = new Set(), eye = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)));
+const phones = templates.map((t, i) => {
+  const a = document.createElement('article'); a.innerHTML = `<canvas width="324" height="576" role="img" aria-label="${t.name} template playing"></canvas><h3>${t.name}</h3><p>${t.about} <b>${t.use}.</b></p><button class="btn">Use ${t.name}</button>`;
+  $('phones').append(a); const cv = a.querySelector('canvas'); eye.observe(cv);
+  a.querySelector('button').onclick = () => { pick(t); $('studio').scrollIntoView(); };
+  return { cv, kit: new Kit(cv), live: new Live(300), off: [9.2, 4.4, 1.2][i], pr: build(t, demoClips(t.demo), demoGrid, Object.fromEntries(t.fields.map(([k, , v]) => [k, v])), t.accents[0]) };
+});
+const paint = (p, t) => p.kit.draw(p.pr, t % demoGrid.dur, p.live.frame);
+
+// Sound rings behind the phones: every ring is an equaliser bent into a circle, kicked on the beat.
+function sky(t) {
+  const cv = $('sky'), w = cv.clientWidth, h = cv.clientHeight; if (!w) return; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const c = cv.getContext('2d'), b = t * 124 / 60, hit = Math.exp(-(b % 1) * 4), cx = w / 2, cy = h * .56, R = Math.max(w * .62, h * .5); c.fillStyle = '#ff6a2b'; c.fillRect(0, 0, w, h);
+  [['#ff8d3a', 1.12], ['#ffb347', .9], ['#cdb8ff', .7], ['#8a2a5c', .54], ['#4a1233', .4]].forEach(([f, k], i) => { c.fillStyle = f; c.beginPath(); const n = 72, r = R * k; for (let a = 0; a < n; a++) { const v = Math.abs(Math.sin(a * 1.7 + i * 2 + Math.floor(b) * 2.3) * Math.sin(a * .61 + i)), q = r * (1 + .015 * hit) + R * .075 * v * (.35 + .65 * hit), th = (a / n) * Math.PI * 2 + t * .03 * (i % 2 ? 1 : -1), g = Math.PI / n * .74; c.arc(cx, cy, q, th - g, th + g); c.arc(cx, cy, r * .985, th + g, th + g * 1.7); } c.fill(); });
+  c.fillStyle = '#4a1233'; const fl = w < 700 ? .7 : .8; c.fillRect(0, h * fl, w, h * (1 - fl)); const n = Math.ceil(w / 26); for (let i = 0; i < n; i++) { const v = 14 + h * .075 * Math.abs(Math.sin(i * 1.3 + Math.floor(b * 2)) * Math.sin(i * .37 + t)) * (.4 + .6 * hit); c.fillRect(i * 26, h * fl - v, 17, v + 1); }
+}
+// ---------- player ----------
+const kit = new Kit($('view')), live = new Live(540); let ac, bus, nodes = [], t0 = 0, pos = 0, playing = false, pr = null, busy = false;
+const now = () => playing ? Math.max(0, ac.currentTime - t0) : pos;
+function halt() { for (const n of nodes) try { n.stop(); } catch { } nodes = []; }
+function icon() { for (const b of [$('play')]) { b.querySelector('path').setAttribute('d', playing ? PAUSE : PLAY); b.setAttribute('aria-label', playing ? 'Pause' : 'Play'); } $('big').hidden = playing; }
+function pause() { if (!playing) return; pos = Math.min(now(), pr.grid.dur); playing = false; halt(); icon(); }
+function play(from = pos) {
+  if (recorder) return; // the song would end up in the recording
+  if (!pr || !st.buffer || busy) return; if (!ac) { ac = new AudioContext(); bus = ac.createDynamicsCompressor(); bus.threshold.value = -3; bus.ratio.value = 12; bus.connect(ac.destination); } ac.resume(); halt(); if (from >= pr.grid.dur - .05) from = 0;
+  const when = ac.currentTime + .06; nodes = mix(ac, bus, { song: st.buffer, voice: st.voice, project: pr }, when, from); t0 = when - from; pos = from; playing = true; icon();
+}
+const toggle = () => playing ? pause() : play(); $('play').onclick = $('big').onclick = $('view').onclick = toggle;
+$('seek').oninput = e => { if (!pr) return; const was = playing; pause(); pos = e.target.value / 1000 * pr.grid.dur; if (was) play(pos); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+let last = 0;
+function loop(ms) {
+  requestAnimationFrame(loop); if (busy || ms - last < 24) return; last = ms;
+  if (!calm) { if (seen.has($('sky'))) sky(ms / 1000); }
+  if (!calm) for (const p of phones) if (seen.has(p.cv)) paint(p, ms / 1000 + p.off);
+  if (!pr) return; if (playing && now() >= pr.grid.dur) play(0);
+  const t = Math.min(now(), pr.grid.dur - .001); live.sync(pr, t, playing);
+  if (seen.has($('view'))) kit.draw(pr, t, live.frame);
+  if (playing) $('seek').value = t / pr.grid.dur * 1000; $('clock').textContent = `${mmss(t)} / ${mmss(pr.grid.dur)}`;
+}
+eye.observe($('view')); eye.observe($('sky'));
+
+// ---------- waiting screen ----------
+let waits = 0, shownAt = 0, onCancel = null;
+const pause4 = ms => new Promise(r => setTimeout(r, ms));
+function step(text, part) { $('worktext').textContent = text || ''; $('prog').hidden = part === undefined; $('fillbar').style.width = (part || 0) * 100 + '%'; }
+// Covers the page while fn runs. Quick loads (after > 0) finish before it appears, so it does not flicker.
+async function cover(title, fn, { after = 0, cancel = null } = {}) {
+  const show = () => { $('waittitle').textContent = title; onCancel = cancel; $('cancel').hidden = !cancel; if (!$('wait').open) { $('wait').showModal(); shownAt = performance.now(); } };
+  const late = after ? setTimeout(() => { step(''); show(); }, after) : (step(''), show(), 0); waits++;
+  try { if (!after) await pause4(40); return await fn(); } // let the screen paint before heavy work
+  finally {
+    clearTimeout(late); waits--;
+    if (!waits && $('wait').open) { await pause4(Math.max(0, 450 - (performance.now() - shownAt))); if (!waits) { onCancel = null; $('wait').close(); } }
+  }
+}
+$('wait').addEventListener('cancel', e => { e.preventDefault(); onCancel?.(); });
+$('cancel').onclick = () => onCancel?.();
+
+// ---------- project ----------
+const want = () => st.voice ? Math.max(st.len, st.voice.duration + 10 * 60 / st.song.bpm) : st.len; // room for the voice between the opening and the end card
+const clipsNow = () => st.clips.length ? st.clips : demoClips(st.tpl.demo);
+function rebuild(rewind) {
+  if (!st.song) return; const was = playing, at = now(); pause(); live.drop();
+  pr = build(st.tpl, clipsNow(), grid(st.song, st.start, want()), st.text[st.tpl.id], st.accent[st.tpl.id], st.voice && voiceNow()); st.start = pr.grid.t0;
+  pos = rewind ? 0 : Math.min(at, pr.grid.dur); $('seek').value = pos / pr.grid.dur * 1000; if (was) play(pos); wave(); remember();
+}
+async function pick(t) {
+  if (busy) return; st.tpl = t; tabs(); fields(); clipList(); picks(); const s = songs.find(x => x.for === t.id);
+  if (st.voiceId && st.voiceId !== 'own') { const v = voices.filter(x => x.for === t.id); if (!v.some(x => x.id === st.voiceId)) await useVoice(v[0].id, false); }
+  if (!st.own && s.id !== st.songId) await useBuiltIn(s.id); else rebuild(true); if (!playing) pos = Math.min(2.4, pr?.grid.dur || 0);
+}
+function tabs() { $('tabs').replaceChildren(...templates.map(t => { const b = document.createElement('button'); b.textContent = t.name; b.setAttribute('aria-pressed', t === st.tpl); b.onclick = () => cover('Loading the template', () => pick(t), { after: 200 }); return b; })); }
+let lag;
+function fields() {
+  const id = st.tpl.id;
+  // a voice-over's captions replace some of the typed words, so those boxes go away while it is on
+  const v = voiceNow(), given = v && v !== own; $('spoken').hidden = !given; $('spoken').textContent = given ? `Captions follow the voice and cannot be edited: “${v.words.map(x => x.w).join(' ')}”` : '';
+  $('words').replaceChildren(...st.tpl.fields.filter(([k]) => !v || !(k in st.tpl.quiet)).map(([k, label]) => { const l = document.createElement('label'), i = document.createElement('input'); i.id = `w-${id}-${k}`; i.value = st.text[id][k]; i.maxLength = 120; i.oninput = () => { st.text[id][k] = i.value; clearTimeout(lag); lag = setTimeout(() => rebuild(), 250); }; l.append(label, i); return l; }));
+  $('colours').replaceChildren(...st.tpl.accents.map(c => { const b = document.createElement('button'); b.style.background = c; b.setAttribute('aria-label', `Colour ${c}`); b.setAttribute('aria-pressed', st.accent[id] === c); b.onclick = () => { st.accent[id] = c; fields(); rebuild(); }; return b; }));
+}
+
+// ---------- clips ----------
+function clipList() {
+  const own = st.clips.length > 0; $('cliphint').textContent = own ? `${st.clips.length} added. They play in this order.` : 'These are sample clips. They disappear when you add your own.';
+  $('clips').replaceChildren(...clipsNow().map((c, i, all) => {
+    const li = document.createElement('li'), cv = document.createElement('canvas'), n = document.createElement('span'); cv.width = 180; cv.height = 240; const x = cv.getContext('2d');
+    if (c.kind === 'demo') { x.scale(.5, .5); x.translate(0, -80); c.draw(x, 1.5); n.textContent = 'Sample'; }
+    else { const s = c.bitmap || c.poster; if (s) { const k = Math.max(180 / s.width, 240 / s.height); x.drawImage(s, 90 - s.width * k / 2, 120 - s.height * k / 2, s.width * k, s.height * k); } n.textContent = c.kind === 'image' ? 'Photo' : `${c.dur.toFixed(1)} s`; }
+    li.append(cv, n);
+    if (own) { const d = document.createElement('div'); for (const [t, label, off, fn] of [['‹', 'Move earlier', i === 0, () => all.splice(i - 1, 0, all.splice(i, 1)[0])], ['›', 'Move later', i === all.length - 1, () => all.splice(i + 1, 0, all.splice(i, 1)[0])], ['×', 'Remove', false, () => { all.splice(i, 1); if (c.url) URL.revokeObjectURL(c.url); }]]) { const b = document.createElement('button'); b.textContent = t; b.disabled = off; b.setAttribute('aria-label', `${label}: clip ${i + 1}`); b.onclick = () => { if (busy) return; fn(); clipList(); rebuild(); }; d.append(b); } li.append(d); }
+    return li;
+  }));
+}
+let uid = 0;
+// Some phones and computers hand over photos with no type, or the wrong one, so look at the bytes and the name too.
+const head = async file => new Uint8Array(await file.slice(0, 32).arrayBuffer());
+const isHeic = h => { const s = String.fromCharCode(...h); return s.slice(4, 8) === 'ftyp' && /hei[cxms]|hev[cxm]|mif1|msf1/.test(s.slice(8)); };
+async function kindOf(file) {
+  const h = await head(file), s = String.fromCharCode(...h);
+  if (isHeic(h) || s.slice(4, 12) === 'ftypavif' || (h[0] === 0xff && h[1] === 0xd8) || s.slice(1, 4) === 'PNG' || s.startsWith('GIF8') || (s.startsWith('RIFF') && s.slice(8, 12) === 'WEBP')) return 'image';
+  return file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|avif|hei[cf])$/i.test(file.name) ? 'image' : 'video';
+}
+async function readPhoto(file) {
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch {
+    // an <img> opens some photos createImageBitmap refuses, such as HEIC in Safari
+    const url = URL.createObjectURL(file), i = new Image(); i.src = url;
+    try { await i.decode(); src = i; } catch { if (!isHeic(await head(file))) throw new Error('unreadable'); } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); }
+    // iPhone photos in browsers that cannot open them: a decoder loaded only when needed
+    if (!src) src = await (await import('../vendor/heic-to.js')).heicTo({ blob: file, type: 'bitmap' });
+  }
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height, k = Math.min(1, 2160 / Math.max(w, h)), c = document.createElement('canvas');
+  if (!w || !h) throw new Error('empty'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); src.close?.(); return c;
+}
+async function readClip(file) {
+  const id = 'c' + uid++;
+  if (await kindOf(file) === 'image') { const b = await readPhoto(file); return { id, kind: 'image', name: file.name, dur: Infinity, bitmap: b, w: b.width, h: b.height }; }
+  const url = URL.createObjectURL(file), v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+  try {
+    const wait = (ev, go) => new Promise((r, j) => { const k = setTimeout(() => j(new Error('timeout')), 15000); v.addEventListener(ev, () => { clearTimeout(k); r(); }, { once: true }); v.onerror = () => { clearTimeout(k); j(new Error('unreadable')); }; go?.(); });
+    await wait('loadedmetadata'); if (!v.videoWidth) throw new Error('no picture');
+    if (!isFinite(v.duration)) await wait('durationchange', () => { v.currentTime = 1e7; }); // recordings with no stored length
+    const dur = v.duration; await wait('seeked', () => { v.currentTime = Math.min(1, dur * .3); });
+    const p = document.createElement('canvas'), k = Math.min(1, 540 / v.videoWidth); p.width = v.videoWidth * k; p.height = v.videoHeight * k; p.getContext('2d').drawImage(v, 0, 0, p.width, p.height);
+    return { id, kind: 'video', name: file.name, file, url, dur, poster: p, w: v.videoWidth, h: v.videoHeight };
+  } catch (e) { URL.revokeObjectURL(url); throw e; } finally { v.removeAttribute('src'); v.load(); }
+}
+const clipSay = m => { $('clipmsg').hidden = !m; $('clipmsg').textContent = m || ''; };
+let reading = false;
+async function addFiles(list) {
+  const all = [...list], bad = []; if (!all.length) return;
+  if (busy || reading) return clipSay(busy ? 'Your video is being made. Add clips when it is finished.' : 'Still reading the last files. Try again in a moment.');
+  clipSay(); reading = true; let halt; const halted = new Promise(r => { halt = () => r('halt'); });
+  try {
+    await cover(all.length > 1 ? 'Adding your clips' : 'Adding your clip', async () => {
+      for (const [i, f] of all.entries()) {
+        step(`Reading ${i + 1} of ${all.length}`, i / all.length);
+        try { const c = await Promise.race([readClip(f), halted]); if (c === 'halt') break; st.clips.push(c); } catch (e) { console.warn('clip not read', e); bad.push(f.name || `file ${i + 1}`); }
+        step(`Reading ${i + 1} of ${all.length}`, (i + 1) / all.length);
+      }
+    }, { cancel: halt });
+  } finally { reading = false; }
+  clipList(); rebuild();
+  if (bad.length) clipSay(`Could not open ${bad.join(', ')}. Save photos as JPEG or PNG, or videos as MP4 (H.264), and add them again.`);
+}
+$('files').onclick = e => { e.target.value = ''; }; // lets the same file be picked twice
+$('files').onchange = e => addFiles(e.target.files);
+for (const ev of ['dragover', 'dragleave', 'drop']) $('studio').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.toggle('over', ev === 'dragover'); if (ev === 'drop') { const f = [...e.dataTransfer.files], m = f.find(x => x.type.startsWith('audio/')), c = f.filter(x => x !== m); if (m) loadSong(m); if (c.length) addFiles(c); } });
+
+// ---------- song ----------
+const cache = new Map();
+const fetchAudio = url => { if (!cache.has(url)) cache.set(url, (async () => { const r = await fetch(url); if (!r.ok) throw new Error(url); return new OfflineAudioContext(2, 1, 44100).decodeAudioData(await r.arrayBuffer()); })().catch(e => { cache.delete(url); throw e; })); return cache.get(url); };
+let turn = 0;
+async function useBuiltIn(id) {
+  songSay(); const mine = ++turn, s = songs.find(x => x.id === id), was = playing; st.songId = id; st.own = false; picks(); $('songinfo').textContent = 'Finding the beat…'; let b, name = s.name;
+  try { b = s.url ? await fetchAudio(s.url) : await demoSong(); } catch { if (mine !== turn) return; b = await demoSong(); name = songs.at(-1).name; st.songId = songs.at(-1).id; picks(); songSay(`${s.name} could not be loaded, so ${name} is playing instead.`); }
+  if (mine !== turn) return; await useSong(b, name); if (was) play(0);
+}
+async function useVoice(id, start = true) {
+  if (busy || recorder) return; voiceSay(); if (id === 'own') return useOwn(start); st.voiceId = id; picks(); let v = null; if (id) try { v = await fetchAudio(voices.find(x => x.id === id).url); } catch { if (st.voiceId === id) { st.voiceId = null; voiceSay('That voice-over could not be loaded. Check your connection and try again.'); } }
+  if (st.voiceId !== id && id) { picks(); return; } st.voice = v; picks(); if (start && st.song) { rebuild(true); info(); if (v) play(Math.max(0, pr.voice.at - .4)); }
+}
+function picks() {
+  fields(); $('mine').hidden = st.voiceId !== 'own'; $('nudgebox').hidden = !own.buffer;
+  const card = (on, name, sub, fn) => { const b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('span'); t.textContent = name; s.textContent = sub; b.append(t, s); b.setAttribute('aria-pressed', on); b.onclick = fn; return b; }, first = (a, b) => (b.for === st.tpl.id) - (a.for === st.tpl.id);
+  $('songs').replaceChildren(...songs.map(s => card(!st.own && s.id === st.songId, s.name, s.mood, async () => { if (busy) return; await cover('Loading the song', () => useBuiltIn(s.id), { after: 200 }); if (!playing) play(0); })));
+  $('voices').replaceChildren(card(!st.voiceId, 'No voice', 'Song only', () => useVoice(null)), card(st.voiceId === 'own', 'Your own voice', own.buffer ? `${own.buffer.duration.toFixed(1)} s, your captions` : 'Record it, edit the captions', () => useVoice('own')), ...[...voices].sort(first).map(v => card(v.id === st.voiceId, v.name, v.by, () => cover('Loading the voice-over', () => useVoice(v.id), { after: 200 }))));
+}
+async function useSong(buffer, name) { const s = await analyse(buffer); pause(); st.buffer = buffer; st.song = s; $('songname').textContent = name; st.start = bestStart(s, want()); rebuild(true); info(); }
+function info() { const s = st.song; $('songinfo').textContent = `${Math.round(s.bpm)} beats a minute, using ${mmss(st.start)} to ${mmss(st.start + pr.grid.dur)}`; }
+// ---------- your own voice ----------
+// The captions for the recording, retimed whenever the words or the timing slider change.
+function retime() { if (!own.buffer) return; own.words = align(own.buffer, st.script).map(w => ({ w: w.w, a: Math.max(0, w.a + st.nudge), b: Math.max(.05, w.b + st.nudge) })); own.dur = own.buffer.duration; }
+function useOwn(start) { st.voiceId = 'own'; st.voice = own.buffer; retime(); picks(); if (start && !own.buffer) $('mine').scrollIntoView({ block: 'center' }); if (start && st.song) { rebuild(true); info(); if (st.voice) { play(Math.max(0, pr.voice.at - .4)); if (pr.grid.dur < own.dur + .5) voiceSay('The song is shorter than your voice, so the end is cut off. Choose a longer song.'); } } }
+async function readVoice(blob) {
+  let b; try { b = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await blob.arrayBuffer()); } catch { return voiceSay('That could not be opened as a voice recording. Try an MP3, M4A or WAV file.'); }
+  const v = tidy(new OfflineAudioContext(1, 1, 48000), b); if (!v) return voiceSay('No voice was heard. Check that the right microphone is on and try again.');
+  if (v.duration < .5) return voiceSay('That was too short. Record at least a second.'); if (v.duration > 30) return voiceSay(`That voice is ${Math.round(v.duration)} seconds long. Keep it under 30 seconds.`);
+  own.buffer = v; st.nudge = 0; $('nudge').value = 0; $('nudgeout').textContent = 'On time'; useOwn(true); if (!st.script.trim()) { voiceSay('Got your voice. Now type what it says and the captions appear.'); $('script').focus(); }
+}
+const addVoice = blob => cover('Adding your voice', () => { step('Matching the words to your voice'); return readVoice(blob); });
+$('voicefile').onclick = e => { e.target.value = ''; }; $('voicefile').onchange = e => { const f = e.target.files[0]; if (f && !busy && !recorder) { voiceSay(); addVoice(f); } };
+$('rec').onclick = async () => {
+  if (recorder) return recorder.stop?.(); if (busy) return; voiceSay(); pause();
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return voiceSay('Recording is not available here. Record on your phone or computer and use the file instead.');
+  recorder = {}; let stream; $('recinfo').textContent = 'Waiting for the microphone…';
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch (e) { recorder = null; $('recinfo').textContent = ''; return voiceSay(e.name === 'NotFoundError' ? 'No microphone was found. You can use a voice file instead.' : e.name === 'NotAllowedError' ? 'The microphone is off for this page. Allow it and press Record again, or use a voice file instead.' : 'The microphone could not start. Another app may be using it. You can use a voice file instead.'); }
+  const parts = [], end = () => { clearInterval(tick); stream.getTracks().forEach(t => t.stop()); recorder = null; $('rec').textContent = own.buffer ? 'Record again' : 'Record'; $('rec').classList.remove('live'); $('recinfo').textContent = ''; };
+  let tick; try { recorder = new MediaRecorder(stream); } catch { end(); return voiceSay('Recording is not available in this browser. You can use a voice file instead.'); }
+  recorder.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+  recorder.onerror = () => { end(); voiceSay('The recording stopped by mistake. Try again.'); };
+  recorder.onstop = async () => { const type = recorder.mimeType; end(); await addVoice(new Blob(parts, { type })); $('rec').textContent = own.buffer ? 'Record again' : 'Record'; };
+  recorder.start(); const t = performance.now(), show = () => { const s = (performance.now() - t) / 1000; $('recinfo').textContent = `Recording ${mmss(s)} of 0:30`; if (s >= 30) recorder?.stop?.(); };
+  $('rec').textContent = 'Stop'; $('rec').classList.add('live'); show(); tick = setInterval(show, 200);
+};
+let slow; const again = () => { clearTimeout(slow); slow = setTimeout(() => { if (st.voiceId === 'own' && own.buffer && !busy) { retime(); rebuild(); } else remember(); }, 250); };
+$('script').value = st.script; $('script').oninput = e => { st.script = e.target.value; voiceSay(); again(); };
+$('nudge').oninput = e => { st.nudge = +e.target.value; $('nudgeout').textContent = Math.abs(st.nudge) < .01 ? 'On time' : `${Math.abs(st.nudge).toFixed(2)} s ${st.nudge < 0 ? 'earlier' : 'later'}`; again(); };
+
+const voiceSay = m => { $('voicemsg').hidden = !m; $('voicemsg').textContent = m || ''; };
+const songSay = m => { $('songmsg').hidden = !m; $('songmsg').textContent = m || ''; };
+const loadSong = file => busy ? null : cover('Adding your song', () => readSong(file));
+async function readSong(file) {
+  step('Finding the beat'); songSay(); const old = $('songinfo').textContent; $('songinfo').textContent = 'Finding the beat…';
+  try { const c = new OfflineAudioContext(2, 1, 44100), b = await c.decodeAudioData(await file.arrayBuffer()); if (b.duration < 6) { songSay('That song is under 6 seconds. Choose a longer one.'); $('songinfo').textContent = old; return; } turn++; await useSong(b, file.name); st.own = true; picks(); }
+  catch { $('songinfo').textContent = old; songSay(`${file.name} could not be opened as music. Try an MP3, M4A or WAV file.`); }
+}
+$('music').onclick = e => { e.target.value = ''; };
+$('music').onchange = e => { if (e.target.files[0]) loadSong(e.target.files[0]); };
+$('best').onclick = () => { if (st.song && !busy) { st.start = bestStart(st.song, want()); rebuild(true); info(); } };
+for (const r of document.querySelectorAll('[name=len]')) { r.checked = +r.value === st.len; r.onchange = () => { st.len = +r.value; rebuild(); if (st.song) info(); }; }
+function wave() {
+  const s = st.song, cv = $('wavec'), w = cv.clientWidth, h = cv.clientHeight; if (!s || !w) return; const k = devicePixelRatio || 1; cv.width = w * k; cv.height = h * k; const c = cv.getContext('2d'); c.scale(k, k);
+  const a = st.start / s.dur * w, z = (st.start + pr.grid.dur) / s.dur * w; c.fillStyle = '#ff6a2b'; c.beginPath(); c.roundRect(a, 0, z - a, h, 8); c.fill();
+  const n = Math.floor(w / 4); for (let i = 0; i < n; i++) { const x = i * 4 + 1, p = s.peaks[Math.floor(i / n * 600)], q = Math.max(3, p * (h - 24)); c.fillStyle = x >= a && x <= z ? '#1f0f16' : '#cdb8ff'; c.fillRect(x, (h - q) / 2, 2.5, q); }
+  c.fillStyle = '#fff3e4'; pr.grid.beats.forEach((b, i) => { if (z - a > pr.grid.n * 3 || i % 4 === 0) c.fillRect((st.start + b) / s.dur * w - .75, h - (i % 4 ? 6 : 11), 1.5, 11); });
+  $('wave').setAttribute('aria-valuemin', 0); $('wave').setAttribute('aria-valuemax', Math.round(s.dur)); $('wave').setAttribute('aria-valuenow', Math.round(st.start)); $('wave').setAttribute('aria-valuetext', `${mmss(st.start)} to ${mmss(st.start + pr.grid.dur)}`);
+}
+let grab = null;
+const slide = (x, live) => { const r = $('wave').getBoundingClientRect(); st.start = Math.max(0, Math.min(st.song.dur - pr.grid.dur, (x - r.left) / r.width * st.song.dur - grab)); if (live) wave(); else { rebuild(true); info(); } };
+$('wave').onpointerdown = e => { if (!st.song || busy) return; const r = $('wave').getBoundingClientRect(), t = (e.clientX - r.left) / r.width * st.song.dur; grab = t >= st.start && t <= st.start + pr.grid.dur ? t - st.start : pr.grid.dur / 2; $('wave').setPointerCapture(e.pointerId); };
+$('wave').onpointermove = e => { if (grab !== null) slide(e.clientX, true); };
+$('wave').onpointerup = e => { if (grab !== null) { slide(e.clientX); grab = null; } }; $('wave').onpointercancel = () => { if (grab !== null) { grab = null; rebuild(); info(); } };
+$('wave').onkeydown = e => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (!d || !st.song || busy) return; e.preventDefault(); st.start = Math.max(0, st.start + d * 240 / st.song.bpm); rebuild(true); info(); };
+const ro = new ResizeObserver(() => pr && wave()); ro.observe($('wave'));
+
+// ---------- export ----------
+let stop, file, saver = null; if (window.claude?.use) window.claude.use('downloads').then(d => { saver = d; }, () => { });
+$('export').onclick = async () => {
+  if (!pr || busy || recorder) return; say(); pause(); live.drop(); busy = true; stop = new AbortController(); $('export').disabled = true; $('done').hidden = true; const began = performance.now(); let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch { }
+  let ok = false; try { await cover('Making your video', async () => {
+    const r = await exportVideo({ project: pr, song: st.buffer, voice: st.voice, signal: stop.signal, onProgress: p => { const el = (performance.now() - began) / 1000; step(`${Math.round(p * 100)}% done${p > .08 && p < 1 ? `, about ${Math.max(1, Math.round(el / p - el))} seconds left` : ''}`, p); } });
+    if (file) URL.revokeObjectURL(file.url); file = { blob: r.blob, url: URL.createObjectURL(r.blob), name: `beatfold-${st.tpl.id}.mp4` };
+    $('result').src = file.url; $('savemsg').textContent = ''; $('doneinfo').textContent = `${pr.grid.dur.toFixed(1)} seconds, ${(r.blob.size / 1e6).toFixed(1)} MB.` + (r.acodec !== 'aac' || r.vcodec !== 'avc' ? ' This browser saved it in a newer format that some apps refuse. If yours does, make it again in Chrome or Safari.' : '') + (r.acodec ? '' : ' This browser could not add the song.');
+    ok = true; }, { cancel: () => stop.abort() });
+  } catch (e) { if (e.name !== 'AbortError') { console.error(e); say(`The video could not be made: ${e.message}`); } }
+  finally { busy = false; lock?.release?.().catch(() => { }); $('export').disabled = false; }
+  if (ok) { $('done').hidden = false; $('done').scrollIntoView(); } // after the waiting screen closes, so focus does not pull the page back
+};
+$('save').onclick = async () => {
+  if (saver) try { await saver.save({ filename: file.name, data: file.blob }); $('savemsg').textContent = 'Saved.'; return; } catch (e) { $('savemsg').textContent = e.code === 'declined' ? 'Not saved. Press Save video to try again.' : 'Saving is not available in this view. Open the page in a browser on a computer to save it.'; return; }
+  if (window.claude?.use) { $('savemsg').textContent = 'Saving is not available in this view. Right-click or long-press the video to save it.'; return; }
+  const a = document.createElement('a'); a.href = file.url; a.download = file.name; a.click(); $('savemsg').textContent = 'Check your downloads.';
+};
+
+// ---------- start ----------
+tabs(); fields(); clipList(); picks(); icon();
+const fonts = Promise.race([Promise.all(['400 80px Anton', '700 80px Caveat', '400 80px "DM Serif Display"', '400 80px "Dela Gothic One"'].map(f => document.fonts.load(f, 'ABC 30%').catch(() => { }))), new Promise(r => setTimeout(r, 4000))]);
+fonts.then(() => { phones.forEach(p => paint(p, p.off)); sky(.05); requestAnimationFrame(loop); });
+useBuiltIn(songs.find(s => s.for === st.tpl.id).id).then(() => { if (!playing) pos = 2.4; });
+window.beatfold = { st, get project() { return pr; } }; // for tests

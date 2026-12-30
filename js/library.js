@@ -1,0 +1,16 @@
+// Built-in songs and voice-overs. Word times come from a transcript of each recording: word start end.
+const V = s => s.trim().split(/\s+/).reduce((r, x, i, a) => (i % 3 === 0 && r.push({ w: x, a: +a[i + 1], b: +a[i + 2] }), r), []);
+export const songs = [
+  { id: 'ironhour', name: 'Iron Hour', mood: 'Hard drums, distorted bass', url: 'assets/music/iron-hour.mp3', for: 'knockout' },
+  { id: 'windowseat', name: 'Window Seat', mood: 'Nylon guitar, felt piano', url: 'assets/music/window-seat.mp3', for: 'postcard' },
+  { id: 'rubberpeel', name: 'Rubber Peel', mood: 'Slap bass, marimba, claps', url: 'assets/music/rubber-peel.mp3', for: 'bigdrop' },
+  { id: 'firstfold', name: 'First Fold', mood: 'Clean synth house', url: null, for: null }
+];
+export const voices = [
+  { id: 'again', name: 'Go again', by: 'Deep, bold', url: 'assets/voice/go-again.mp3', for: 'knockout', dur: 8.44, words: V('Nobody .14 .46 saw .56 .82 the .88 .96 early 1.02 1.26 mornings. 1.32 1.82 Nobody 2.38 2.68 heard 2.72 2.9 the 2.94 3.02 alarm. 3.08 3.48 They 4.1 4.28 only 4.38 4.74 see 4.82 5 the 5.06 5.14 result. 5.18 5.68 So 6.24 6.34 get 6.56 6.72 up. 6.8 6.98 And 7.36 7.48 go 7.64 7.78 again. 7.84 8.22') },
+  { id: 'earnit', name: 'We earn it', by: 'Deep, bold', url: 'assets/voice/we-earn-it.mp3', for: 'knockout', dur: 8.2, words: V('You .14 .2 want .24 .46 easy? .54 .84 Wrong 1.4 1.62 place. 1.7 2.08 Here, 2.6 2.82 we 3.24 3.36 earn 3.6 3.78 it. 3.84 4 Every 4.52 4.74 rep. 4.88 5.1 Every 5.56 5.78 mile. 5.88 6.2 Every 6.72 7.02 single 7.22 7.52 day. 7.66 7.92') },
+  { id: 'longway', name: 'The long way', by: 'Warm, British', url: 'assets/voice/the-long-way.mp3', for: 'postcard', dur: 8.28, words: V('We .08 .16 took .2 .36 the .4 .48 long .54 .74 way. .8 1.02 Got 1.66 1.78 a 1.84 1.88 little 1.92 2.16 lost. 2.22 2.66 Stayed 3.34 3.58 for 3.64 3.8 one 3.88 4.06 more 4.1 4.28 sunset. 4.36 4.82 And 5.48 5.58 honestly? 5.62 6.1 I 6.8 6.84 left 6.88 7.06 a 7.1 7.16 piece 7.22 7.42 of 7.48 7.56 me 7.62 7.72 there. 7.76 8') },
+  { id: 'keepthis', name: 'Keep this one', by: 'Warm, British', url: 'assets/voice/keep-this-one.mp3', for: 'postcard', dur: 7.31, words: V("Some .1 .28 days .34 .68 you .76 .84 don't .88 1.1 plan. 1.16 1.54 The 2.04 2.12 light 2.18 2.4 is 2.46 2.6 right, 2.66 3 the 3.28 3.38 people 3.44 3.72 are 3.76 3.84 right, 3.9 4.24 and 4.64 4.74 you 4.8 4.88 just 5.06 5.38 know. 5.54 5.84 Keep 6.44 6.62 this 6.66 6.84 one. 6.9 7.08") },
+  { id: 'stop', name: 'Stop scrolling', by: 'Bright, excited', url: 'assets/voice/stop-scrolling.mp3', for: 'bigdrop', dur: 8.59, words: V("Okay, .1 .34 stop .62 .86 scrolling! .94 1.44 It's 1.8 2.06 finally 2.16 2.62 here. 2.7 3.02 It's 3.38 3.6 fresh, 3.72 4.1 it's 4.32 4.66 gorgeous, 4.74 5.28 and 5.54 5.78 it 5.86 6 will 6.04 6.22 not 6.44 6.66 last. 6.74 7.16 Go 7.52 7.66 get 7.7 7.84 yours! 7.92 8.42") },
+  { id: 'dont', name: "Actually, don't", by: 'Bright, excited', url: 'assets/voice/actually-dont.mp3', for: 'bigdrop', dur: 7.16, words: V("Tell .1 .3 your .36 .5 friends. .58 1.12 Actually, 1.54 1.94 don't! 2.22 2.58 There's 2.9 3.1 only 3.16 3.38 so 3.54 3.68 much 3.74 3.92 to 3.96 4.04 go 4.08 4.18 around. 4.26 4.68 This 5.06 5.26 week 5.3 5.46 only. 5.54 5.84 See 6.22 6.36 you 6.38 6.44 there! 6.52 6.76") }
+];
