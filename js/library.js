@@ -1,12 +1,15 @@
 // Built-in songs and voice-overs. Word times come from a transcript of each recording: word start end.
 const V = s => s.trim().split(/\s+/).reduce((r, x, i, a) => (i % 3 === 0 && r.push({ w: x, a: +a[i + 1], b: +a[i + 2] }), r), []);
+// drop: when the song's big moment lands. land: when the voice says the words that belong on it.
 export const songs = [
+  { id: 'midnightturn', name: 'Midnight Turn', mood: 'Countdown build, fireworks drop', url: 'assets/music/midnight-turn.mp3', drop: 16.04 },
   { id: 'ironhour', name: 'Iron Hour', mood: 'Hard drums, distorted bass', url: 'assets/music/iron-hour.mp3' },
   { id: 'windowseat', name: 'Window Seat', mood: 'Nylon guitar, felt piano', url: 'assets/music/window-seat.mp3' },
   { id: 'rubberpeel', name: 'Rubber Peel', mood: 'Slap bass, marimba, claps', url: 'assets/music/rubber-peel.mp3' },
   { id: 'firstfold', name: 'First Fold', mood: 'Clean synth house', url: null }
 ];
 export const voices = [
+  { id: 'onemoreyear', name: 'One more year', by: 'Warm, British', url: 'assets/voice/one-more-year.mp3', for: 'yearroll', dur: 9.49, land: 8.22, words: V('One .14 .3 more .4 .6 year .68 .9 of .96 1.06 us. 1.16 1.44 The 1.82 1.92 loud 1.98 2.3 nights. 2.36 2.82 The 3.14 3.22 quiet 3.3 3.66 wins. 3.72 4.18 The 4.49 4.57 people 4.63 4.91 who 4.97 5.09 stayed. 5.19 5.65 Keep 5.97 6.19 all 6.47 6.61 of 6.67 6.75 it. 6.83 7.07 And 7.34 7.46 now... 7.54 7.78 Happy 8.22 8.5 New 8.56 8.7 Year! 8.8 9.24') },
   { id: 'again', name: 'Go again', by: 'Deep, bold', url: 'assets/voice/go-again.mp3', for: 'knockout', dur: 8.44, words: V('Nobody .14 .46 saw .56 .82 the .88 .96 early 1.02 1.26 mornings. 1.32 1.82 Nobody 2.38 2.68 heard 2.72 2.9 the 2.94 3.02 alarm. 3.08 3.48 They 4.1 4.28 only 4.38 4.74 see 4.82 5 the 5.06 5.14 result. 5.18 5.68 So 6.24 6.34 get 6.56 6.72 up. 6.8 6.98 And 7.36 7.48 go 7.64 7.78 again. 7.84 8.22') },
   { id: 'earnit', name: 'We earn it', by: 'Deep, bold', url: 'assets/voice/we-earn-it.mp3', for: 'knockout', dur: 8.2, words: V('You .14 .2 want .24 .46 easy? .54 .84 Wrong 1.4 1.62 place. 1.7 2.08 Here, 2.6 2.82 we 3.24 3.36 earn 3.6 3.78 it. 3.84 4 Every 4.52 4.74 rep. 4.88 5.1 Every 5.56 5.78 mile. 5.88 6.2 Every 6.72 7.02 single 7.22 7.52 day. 7.66 7.92') },
   { id: 'longway', name: 'The long way', by: 'Warm, British', url: 'assets/voice/the-long-way.mp3', for: 'postcard', dur: 8.28, words: V('We .08 .16 took .2 .36 the .4 .48 long .54 .74 way. .8 1.02 Got 1.66 1.78 a 1.84 1.88 little 1.92 2.16 lost. 2.22 2.66 Stayed 3.34 3.58 for 3.64 3.8 one 3.88 4.06 more 4.1 4.28 sunset. 4.36 4.82 And 5.48 5.58 honestly? 5.62 6.1 I 6.8 6.84 left 6.88 7.06 a 7.1 7.16 piece 7.22 7.42 of 7.48 7.56 me 7.62 7.72 there. 7.76 8') },

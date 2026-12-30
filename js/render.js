@@ -134,8 +134,9 @@ export function phrases(words) {
 // Song plus voice, with the song pulled down while the voice speaks. Used by the preview and the export.
 export function mix(ctx, dest, { song, voice, project }, when, from = 0) {
   const { grid } = project, dur = grid.dur, s = ctx.createBufferSource(), g = ctx.createGain(), nodes = [s]; s.buffer = song; s.connect(g).connect(dest); const at = t => when + t - from, low = .34;
-  const v = voice && project.voice, a = v?.at, z = v && a + voice.duration; g.gain.setValueAtTime(v && from > a - .2 && from < z ? low : 1, when);
-  if (v) { if (from < a - .2) { g.gain.setValueAtTime(1, at(a - .2)); g.gain.linearRampToValueAtTime(low, at(a)); } if (from < z) { g.gain.setValueAtTime(low, at(z)); g.gain.linearRampToValueAtTime(1, at(Math.min(z + .5, dur - .55))); } }
+  const v = voice && project.voice, a = v?.at, z = v && a + voice.duration, L = v?.land ? a + v.land : z, hi = v?.land ? .62 : low; // a line that lands on the drop lets the song through
+  g.gain.setValueAtTime(v && from > a - .2 && from < z ? (from < L ? low : hi) : 1, when);
+  if (v) { if (from < a - .2) { g.gain.setValueAtTime(1, at(a - .2)); g.gain.linearRampToValueAtTime(low, at(a)); } if (L < z && from < L - .03) { g.gain.setValueAtTime(low, at(L - .03)); g.gain.linearRampToValueAtTime(hi, at(L)); } if (from < z) { g.gain.setValueAtTime(hi, at(z)); g.gain.linearRampToValueAtTime(1, at(Math.min(z + (v.land ? .15 : .5), dur - .55))); } }
   if (from < dur - .5) g.gain.setValueAtTime(1, at(dur - .5)); g.gain.linearRampToValueAtTime(0, at(dur)); s.start(when, grid.t0 + from, dur - from);
   if (v && from < z) { const n = ctx.createBufferSource(), h = ctx.createGain(); n.buffer = voice; h.gain.value = 1.3; n.connect(h).connect(dest); n.start(at(Math.max(a, from)), Math.max(0, from - a)); nodes.push(n); } return nodes;
 }
@@ -152,7 +153,7 @@ export function build(tpl, clips, grid, text, accent, voice) {
     },
     scene(from, to, draw) { scenes.push({ from, to, draw }); }
   };
-  tpl.build(P); return { tpl, grid, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), at: Math.max(.1, Math.min(grid.at(4), grid.dur - voice.dur - .3)) } };
+  tpl.build(P); return { tpl, grid, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), land: tpl.land && voice.land, at: Math.max(.1, Math.min(voice.land && tpl.land ? grid.beats[tpl.land(grid.n)] - voice.land : grid.at(4), grid.dur - voice.dur - .3)) } };
 }
 const srcTime = (s, t) => { const x = s.in + Math.max(0, t - s.t0) * s.speed, d = s.clip.dur; return isFinite(d) && d > 0 ? x % d : x; };
 
@@ -222,6 +223,8 @@ export class Exact extends Live {
   async close() { for (const o of this.open.values()) await o.it?.return?.(); for (const p of this.inputs.values()) (await p)?.input.dispose(); }
 }
 
+// Rounds off the few samples too loud for the file, which would crackle if they were cut flat.
+const soften = b => { for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > .7) d[i] = Math.sign(d[i]) * (.7 + .2 * Math.tanh((v - .7) / .2)); } } return b; };
 export async function exportVideo({ project, song, voice, fps = 30, onProgress, signal }) {
   const mb = await import('../vendor/mediabunny.js');
   if (!('VideoEncoder' in window)) throw new Error('This browser cannot make video files. Use a current version of Chrome, Edge or Safari.');
@@ -238,7 +241,7 @@ export async function exportVideo({ project, song, voice, fps = 30, onProgress, 
     try {
       await output.start();
       if (audio) { // the chosen stretch of the song, with a short fade at the end
-        const oc = new OfflineAudioContext(2, Math.ceil(dur * 48000), 48000), lim = oc.createDynamicsCompressor(); lim.threshold.value = -3; lim.ratio.value = 12; lim.connect(oc.destination); mix(oc, lim, { song, voice, project }, 0); await audio.add(await oc.startRendering()); audio.close();
+        const oc = new OfflineAudioContext(2, Math.ceil(dur * 48000), 48000), lim = oc.createDynamicsCompressor(); lim.threshold.value = -3; lim.ratio.value = 12; lim.connect(oc.destination); mix(oc, lim, { song, voice, project }, 0); await audio.add(soften(await oc.startRendering())); audio.close();
       }
       const n = Math.floor(dur * fps);
       for (let i = 0; i < n; i++) {

@@ -88,6 +88,7 @@ const want = () => st.voice ? Math.max(st.len, st.voice.duration + 10 * 60 / st.
 const clipsNow = () => st.clips.length ? st.clips : demoClips(st.tpl.demo);
 function rebuild(rewind) {
   if (!st.song) return; const was = playing, at = now(); pause(); live.drop();
+  if (st.auto) st.start = onDrop() ?? st.start;
   pr = build(st.tpl, clipsNow(), grid(st.song, st.start, want()), st.text[st.tpl.id], st.accent[st.tpl.id], st.voice && voiceNow()); st.start = pr.grid.t0;
   pos = rewind ? 0 : Math.min(at, pr.grid.dur); $('seek').value = pos / pr.grid.dur * 1000; if (was) play(pos); wave(); remember();
 }
@@ -195,7 +196,10 @@ function picks() {
   $('songs').replaceChildren(...songs.map(s => card(!st.own && s.id === st.songId, s.name, s.mood, async () => { if (busy) return; await cover('Loading the song', () => useBuiltIn(s.id), { after: 200 }); if (!playing) play(0); })));
   $('voices').replaceChildren(card(!st.voiceId, 'No voice', 'Song only', () => useVoice(null)), card(st.voiceId === 'own', 'Your own voice', own.buffer ? `${own.buffer.duration.toFixed(1)} s, your captions` : 'Record it, edit the captions', () => useVoice('own')), ...[...voices].sort(first).map(v => card(v.id === st.voiceId, v.name, v.by, () => cover('Loading the voice-over', () => useVoice(v.id), { after: 200 }))));
 }
-async function useSong(buffer, name) { const s = await analyse(buffer); pause(); st.buffer = buffer; st.song = s; $('songname').textContent = name; st.start = bestStart(s, want()); rebuild(true); info(); }
+// Until someone drags the song, its drop stays on the template's big moment.
+const onDrop = () => { const s = !st.own && songs.find(x => x.id === st.songId); if (!s?.drop || !st.tpl.land) return null; const g = grid(st.song, 0, want()); return Math.max(0, s.drop - g.beats[st.tpl.land(g.n)]); };
+const best = () => { st.auto = true; return onDrop() ?? bestStart(st.song, want()); };
+async function useSong(buffer, name) { const s = await analyse(buffer); pause(); st.buffer = buffer; st.song = s; $('songname').textContent = name; st.start = best(); rebuild(true); info(); }
 function info() { const s = st.song; $('songinfo').textContent = `${Math.round(s.bpm)} beats a minute, using ${mmss(st.start)} to ${mmss(st.start + pr.grid.dur)}`; }
 // ---------- your own voice ----------
 // The captions for the recording, retimed whenever the words or the timing slider change.
@@ -237,7 +241,7 @@ async function readSong(file) {
 }
 $('music').onclick = e => { e.target.value = ''; };
 $('music').onchange = e => { if (e.target.files[0]) loadSong(e.target.files[0]); };
-$('best').onclick = () => { if (st.song && !busy) { st.start = bestStart(st.song, want()); rebuild(true); info(); } };
+$('best').onclick = () => { if (st.song && !busy) { st.start = best(); rebuild(true); info(); } };
 for (const r of document.querySelectorAll('[name=len]')) { r.checked = +r.value === st.len; r.onchange = () => { st.len = +r.value; rebuild(); if (st.song) info(); }; }
 function wave() {
   const s = st.song, cv = $('wavec'), w = cv.clientWidth, h = cv.clientHeight; if (!s || !w) return; const k = devicePixelRatio || 1; cv.width = w * k; cv.height = h * k; const c = cv.getContext('2d'); c.scale(k, k);
@@ -247,11 +251,11 @@ function wave() {
   $('wave').setAttribute('aria-valuemin', 0); $('wave').setAttribute('aria-valuemax', Math.round(s.dur)); $('wave').setAttribute('aria-valuenow', Math.round(st.start)); $('wave').setAttribute('aria-valuetext', `${mmss(st.start)} to ${mmss(st.start + pr.grid.dur)}`);
 }
 let grab = null;
-const slide = (x, live) => { const r = $('wave').getBoundingClientRect(); st.start = Math.max(0, Math.min(st.song.dur - pr.grid.dur, (x - r.left) / r.width * st.song.dur - grab)); if (live) wave(); else { rebuild(true); info(); } };
+const slide = (x, live) => { const r = $('wave').getBoundingClientRect(); st.start = Math.max(0, Math.min(st.song.dur - pr.grid.dur, (x - r.left) / r.width * st.song.dur - grab)); st.auto = false; if (live) wave(); else { rebuild(true); info(); } };
 $('wave').onpointerdown = e => { if (!st.song || busy) return; const r = $('wave').getBoundingClientRect(), t = (e.clientX - r.left) / r.width * st.song.dur; grab = t >= st.start && t <= st.start + pr.grid.dur ? t - st.start : pr.grid.dur / 2; $('wave').setPointerCapture(e.pointerId); };
 $('wave').onpointermove = e => { if (grab !== null) slide(e.clientX, true); };
 $('wave').onpointerup = e => { if (grab !== null) { slide(e.clientX); grab = null; } }; $('wave').onpointercancel = () => { if (grab !== null) { grab = null; rebuild(); info(); } };
-$('wave').onkeydown = e => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (!d || !st.song || busy) return; e.preventDefault(); st.start = Math.max(0, st.start + d * 240 / st.song.bpm); rebuild(true); info(); };
+$('wave').onkeydown = e => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (!d || !st.song || busy) return; e.preventDefault(); st.auto = false; st.start = Math.max(0, st.start + d * 240 / st.song.bpm); rebuild(true); info(); };
 const ro = new ResizeObserver(() => pr && wave()); ro.observe($('wave'));
 
 // ---------- export ----------

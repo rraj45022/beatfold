@@ -20,7 +20,7 @@ const sparks = (K, q, cols, count = 5) => {
 // ------------------------------------------------------------------ Year Roll
 const today = new Date(), Y = today.getFullYear() - (today.getMonth() < 6 ? 1 : 0);
 const yearroll = {
-  id: 'yearroll', name: 'Year Roll', use: 'New Year, birthdays, anniversaries', song: 'windowseat', tip: 'The first one is the background. The rest flash past as memories, so add lots.',
+  id: 'yearroll', land: n => Math.max(8, Math.min(32, n - 4, 4 * Math.round(n * .66 / 4))), name: 'Year Roll', use: 'New Year, birthdays, anniversaries', song: 'midnightturn', tip: 'The first one is the background. The rest flash past as memories, so add lots.',
   about: 'Your whole year flies past while the number ticks over on the beat. Then it lands, full of your photos.', quiet: { line: '', end: '' },
   demo: ['dusk', 'ridge', 'sea', 'balloons', 'drive', 'cup', 'dunes', 'citrus', 'tunnel', 'bottle'], accents: ['#ffd27a', '#ff9fc0', '#9fd8ff', '#ffffff'], fonts: ['Unbounded'],
   fields: [['from', 'Year or age ending', String(Y)], ['to', 'Year or age starting', String(Y + 1)], ['line', 'Line under it', 'to new beginnings'], ['end', 'Last line', 'see you on the other side']],
@@ -29,7 +29,7 @@ const yearroll = {
     soft(c, 36, 'rgba(10,4,24,.95)'); c.textAlign = 'left'; rows.forEach((r, j) => { let px = W / 2 - r.reduce((s, k) => s + ws[k] + sp, -sp) / 2; for (const k of r) { const e = out((u - ph[k].a + .06) * 5); if (e > 0) { c.save(); c.globalAlpha = e; c.fillStyle = k === i ? A : '#ffffff'; c.fillText(ph[k].w, px, 1390 + j * 112 + 46 * (1 - e)); c.restore(); } px += ws[k] + sp; } });
   },
   build(P) {
-    const { n, F, accent: A, pics } = P, D = Math.max(8, Math.min(n - 4, 4 * Math.round(n * .62 / 4))), bg = P.shot(0, n, .6), len = Math.max(F.from.length, F.to.length), a = [...F.from.padStart(len)], b = [...F.to.padStart(len)], T = [];
+    const { n, F, accent: A, pics } = P, D = yearroll.land(n), bg = P.shot(0, n, .6), len = Math.max(F.from.length, F.to.length), a = [...F.from.padStart(len)], b = [...F.to.padStart(len)], T = [];
     for (let j = 0, id = 0; j < 2 * D - 1; j++) { const left = 1 - j / (2 * D), m = Math.round(11 * left ** 1.15 + (j < 4 ? 5 : .6)); for (let k = 0; k < m; k++, id++) { const h = s => hash(id * 1.37 + s * 51), z = h(1) ** 1.7, ar = [1.45, .75, 1, 1.45][Math.floor(h(2) * 4)], w = mix(130, 520, z) * Math.sqrt(ar); T.push({ t: j / 2 + h(3) * .4, life: mix(.5, 1.7, h(4)), x: -40 + h(5) * (W + 80), y: 60 + h(6) * (H - 120), w, h: w / ar, z, pic: id * 7 % pics.length, a: h(7) > .75 ? .7 : 1, front: z > .35 && h(8) > .55 && j < D }); } }
     T.sort((p, q) => p.z - q.z); const still = b.findIndex((ch, i) => ch !== a[i]) < 0 ? 1 : b.findIndex((ch, i) => ch !== a[i]) / len; // share of the number that never moves
     const memories = (K, q, front) => { const c = K.c; for (const m of T) { const u = q - m.t; if (m.front !== front || u < 0 || u > m.life) continue; const burst = m.t < 1.6 ? out(u * 1.5, 3) : 1, g = burst * (1 + .1 * u * (.4 + m.z * 2)), e = out(u * 6), s = .82 + .18 * e, w = m.w * s, h = m.h * s, x = W / 2 + (m.x - W / 2) * g, y = 900 + (m.y - 900) * g; c.save(); c.globalAlpha = m.a * clamp((m.life - u) * 7); c.fillStyle = 'rgba(8,3,18,.3)'; c.fillRect(x - w / 2 + 8, y - h / 2 + 14, w, h); K.pic(pics[m.pic], x - w / 2, y - h / 2, w, h); if (e < 1) { c.globalAlpha *= .7 * (1 - e); c.fillStyle = '#fff'; c.fillRect(x - w / 2, y - h / 2, w, h); } c.restore(); } };
