@@ -1,6 +1,6 @@
 # Beatfold (working name)
 
-A static website that turns clips, a song and an optional voice-over into a 9:16 reel cut to the beat. Everything runs in the browser.
+A static website that turns clips, a song and an optional voice-over into a reel cut to the beat, in 9:16, 16:9, 1:1 or 4:5. Everything runs in the browser.
 
 Run it: `python3 -m http.server 8000` in this folder, then open http://localhost:8000
 

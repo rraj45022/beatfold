@@ -1,5 +1,9 @@
-// Drawing kit shared by every template. Everything is laid out on a 1080 x 1920 stage.
-export const W = 1080, H = 1920;
+// Drawing kit shared by every template. The stage is 1080 x 1920 unless another shape is chosen.
+// W and H follow the project being built or drawn, so scenes that use them fill any shape.
+export let W = 1080, H = 1920;
+export const shapes = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080], feed: [1080, 1350] };
+const stage = ([w, h]) => { W = w; H = h; };
+export const tall = () => W / H < .65, wide = () => W > H * 1.2, vy = y => y * H / 1920; // vy: a height on the upright stage, scaled to this one
 export const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 export const out = (x, p = 4) => 1 - (1 - clamp(x)) ** p;          // fast start, soft landing
 export const inout = x => (x = clamp(x), x < .5 ? 8 * x ** 4 : 1 - (-2 * x + 2) ** 4 / 2);
@@ -44,13 +48,18 @@ export class Kit {
     c.setTransform(w / W, 0, 0, h / H, 0, 0); return c;
   }
   draw(project, t, frame) {
-    const { c, cv } = this; this.t = t; this.g = project.grid; this.frame = frame;
+    stage(project.size); const { c, cv } = this; this.t = t; this.g = project.grid; this.frame = frame;
     c.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
     const p = this.g.pos(t); this.p = p; this.hit = Math.exp(-(t - this.g.at(Math.floor(p))) * 9); // 1 on the beat, then decays
     for (const s of project.scenes) if (p >= s.from && p < s.to) { c.save(); s.draw(this, p - s.from, s.to - s.from); c.restore(); }
     const v = project.voice, u = v && t - v.at;
-    if (v && u >= 0) { const ph = v.phrases.findLast(x => u >= x[0].a - .06); if (ph && u < ph.end) { c.save(); project.tpl.caption(this, ph, ph.findLastIndex(w => u >= w.a - .06), u, project.accent, v.phrases.indexOf(ph)); c.restore(); } }
+    if (v && u >= 0) { const ph = v.phrases.findLast(x => u >= x[0].a - .06); if (ph && u < ph.end) { c.save(); const mid = project.tpl.middle; this.at(mid ? [0, 760, 1080, 400] : [0, 1190, 1080, 430], [0, .62, 1, .36], mid ? [0, .3, 1, .4] : [0, .6, 1, .38], () => project.tpl.caption(this, ph, ph.findLastIndex(w => u >= w.a - .06), u, project.accent, v.phrases.indexOf(ph))); c.restore(); } }
+  }
+  // Draws fn, laid out for the upright stage, so that its box d = [x, y, w, h] fits a box of a wide or a squarer stage (shares of the stage).
+  at(d, w, other, fn) {
+    if (tall()) return fn(); const was = [W, H], c = this.c, b = wide() ? w : other, s = Math.min(b[2] * W / d[2], b[3] * H / d[3]); c.save(); c.translate(b[0] * W + (b[2] * W - d[2] * s) / 2, b[1] * H + (b[3] * H - d[3] * s) / 2); c.scale(s, s); c.translate(-d[0], -d[1]); stage(shapes.tall);
+    try { return fn(); } finally { stage(was); c.restore(); }
   }
   // Kinetic type: every line fills the width, and share[] says how tall each one is.
   stretch(L, x, y, w, h, font, col, share, o = {}) {
@@ -65,19 +74,22 @@ export class Kit {
   }
   // A picture broken into triangles that fly apart as e goes 0 to 1.
   shards(shot, e, o = {}) {
-    if (e >= 1) return; const main = this.c; this.c = this.layer('shard'); this.img(shot, 0, 0, W, H, o); this.c = main; const c = main, nx = 4, ny = 7, pt = (i, j) => [i / nx * W + (i % nx ? (hash(i * 31 + j) - .5) * 210 : 0), j / ny * H + (j % ny ? (hash(i * 17 + j * 5 + 9) - .5) * 210 : 0)];
+    if (e >= 1) return; const main = this.c; this.c = this.layer('shard'); this.img(shot, 0, 0, W, H, o); this.c = main; const c = main, nx = wide() ? 7 : 4, ny = tall() ? 7 : wide() ? 4 : 5, pt = (i, j) => [i / nx * W + (i % nx ? (hash(i * 31 + j) - .5) * 210 : 0), j / ny * H + (j % ny ? (hash(i * 17 + j * 5 + 9) - .5) * 210 : 0)];
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) for (const T of [[pt(i, j), pt(i + 1, j), pt(i, j + 1)], [pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)]]) {
-      const x = (T[0][0] + T[1][0] + T[2][0]) / 3, y = (T[0][1] + T[1][1] + T[2][1]) / 3, h = hash(x + y), g = Math.max(0, e), d = g * (700 + 1100 * h); c.save(); c.translate(x + (x - W / 2) / 540 * d, y + (y - H / 2) / 960 * d + 900 * g * g); c.rotate((h - .5) * 7 * g); const z = 1 + g * (h > .6 ? 1.6 : -.5); c.scale(z, z); c.translate(-x, -y);
+      const x = (T[0][0] + T[1][0] + T[2][0]) / 3, y = (T[0][1] + T[1][1] + T[2][1]) / 3, h = hash(x + y), g = Math.max(0, e), d = g * (700 + 1100 * h); c.save(); c.translate(x + (x - W / 2) / (W / 2) * d, y + (y - H / 2) / (H / 2) * d + 900 * g * g); c.rotate((h - .5) * 7 * g); const z = 1 + g * (h > .6 ? 1.6 : -.5); c.scale(z, z); c.translate(-x, -y);
       c.beginPath(); T.forEach(p => c.lineTo(p[0], p[1])); c.closePath(); c.save(); c.clip(); c.drawImage(this.tmp.shard, 0, 0, W, H); if (g) { c.fillStyle = h > .5 ? '#ffffff' : '#000000'; c.globalAlpha = .28 * clamp(g * 4) * h; c.fillRect(0, 0, W, H); } c.restore(); if (o.crack) { c.strokeStyle = '#fff'; c.globalAlpha = o.crack; c.lineWidth = 3; c.stroke(); } c.restore();
     }
   }
   fill(col, a = 1, mode = 'source-over', x = 0, y = 0, w = W, h = H) { const c = this.c; c.save(); c.globalAlpha *= a; c.globalCompositeOperation = mode; c.fillStyle = col; c.fillRect(x, y, w, h); c.restore(); }
-  // A clip cropped to fill a box. z zoom, dx/dy pan, r tilt, mono, punch (contrast), tint [colour, mode, alpha]
+  // A clip cropped to fill a box (full: always, even when little of it shows). z zoom, dx/dy pan, r tilt, mono, punch (contrast), tint [colour, mode, alpha]
   img(shot, x = 0, y = 0, w = W, h = H, o = {}) {
     shot = part(shot, this.t); const f = this.frame(shot, this.t), c = this.c; c.save(); c.globalAlpha *= o.a ?? 1;
     c.beginPath(); o.rad ? c.roundRect(x, y, w, h, o.rad) : c.rect(x, y, w, h); c.clip();
     if (f) {
-      const k = clamp((this.t - shot.t0) / (shot.t1 - shot.t0)), z = (o.z ?? 1) * (shot.clip.kind === 'image' ? 1.02 + .1 * k : 1), s = Math.max(w / f.w, h / f.h) * z;
+      const k = clamp((this.t - shot.t0) / (shot.t1 - shot.t0)), z = (o.z ?? 1) * (shot.clip.kind === 'image' ? 1.02 + .1 * k : 1), fit = Math.min(w / f.w, h / f.h), fill = Math.max(w / f.w, h / f.h), loose = !tall() && !o.full && w > 300 && fit / fill < .5, s = (loose ? Math.min(fill, fit * 1.25) : fill) * z;
+      if (loose) { // an upright picture in a wide box: show nearly all of it, over a soft copy of itself
+        const b = this.tmp.soft ||= mk(48, 48); const q = b.getContext('2d'); q.imageSmoothingQuality = 'high'; const cw = Math.min(f.w, f.h * w / h), ch = cw * h / w; q.drawImage(f.src, (f.w - cw) / 2, (f.h - ch) / 2, cw, ch, 0, 0, 48, 48); const b2 = this.tmp.softer ||= mk(9, 9), q2 = b2.getContext('2d'); q2.imageSmoothingQuality = 'high'; q2.drawImage(b, 0, 0, 9, 9); q.drawImage(b2, 0, 0, 48, 48); c.imageSmoothingQuality = 'high'; c.drawImage(b, x - w * .06, y - h * .06, w * 1.12, h * 1.12); c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(x, y, w, h);
+      }
       const put = () => c.drawImage(f.src, -f.w * s / 2, -f.h * s / 2, f.w * s, f.h * s);
       c.save(); c.translate(x + w / 2 + (o.dx || 0), y + h / 2 + (o.dy || 0)); c.rotate(o.r || 0); if (o.flip) c.scale(-1, 1); put();
       if (o.punch) { c.globalAlpha *= o.punch; c.globalCompositeOperation = 'soft-light'; put(); } c.restore();
@@ -114,16 +126,17 @@ export class Kit {
   // Poster block: each line is stretched to the full width, the block is centred in the box.
   stack(str, x, y, w, h, font, col, o = {}) {
     const c = o.ctx || this.c, L = lines(str); c.save(); c.textBaseline = 'alphabetic'; c.textAlign = 'left';
-    const rows = L.map(s => { c.font = font.replace('$', 100); const m = c.measureText(s), px = Math.min(100 * w / Math.max(1, m.width), h * .62 / Math.max(.4, m.actualBoundingBoxAscent / 100)); return { s, px, w: m.width * px / 100, h: m.actualBoundingBoxAscent * px / 100 }; });
+    const rows = L.map(s => { c.font = font.replace('$', 100); const m = c.measureText(s), px = Math.min(100 * w / Math.max(1, m.width), h * (wide() ? .9 : .62) / Math.max(.4, m.actualBoundingBoxAscent / 100)); return { s, px, w: m.width * px / 100, h: m.actualBoundingBoxAscent * px / 100 }; });
     const gap = o.gap ?? 26, tot = rows.reduce((a, r) => a + r.h, 0), k = Math.min(1, (h - gap * (rows.length - 1)) / tot); let yy = y + (h - tot * k - gap * (rows.length - 1)) / 2;
     rows.forEach((r, i) => { yy += r.h * k; const e = o.reveal ? o.reveal(i, rows.length) : 1; if (e > 0) { c.save(); c.translate(x + w / 2, yy - r.h * k / 2); const z = o.reveal ? 1 + (1 - e) * .6 : 1; c.scale(z, z); c.globalAlpha *= clamp(e * 3); c.font = font.replace('$', r.px * k); c.fillStyle = col; c.fillText(r.s, -r.w * k / 2, r.h * k / 2); c.restore(); } yy += gap; });
     c.restore(); return rows.length;
   }
 }
 export function lines(str) {
+  const flat = wide(); // fewer, longer lines on a wide stage
   const w = String(str).trim().split(/\s+/).filter(Boolean); for (let i = 0; i < w.length - 1; i++) if (w[i].length === 1 && w.length > 2) w.splice(i, 2, w[i] + ' ' + w[i + 1]); // a lone letter would fill the whole width
-  if (w.length <= 3) return w;
-  const n = Math.min(5, Math.ceil(w.length / 2)), goal = w.join(' ').length / n, r = [''];
+  if (w.length <= (flat ? 2 : 3)) return w;
+  const n = flat ? Math.min(3, Math.max(2, Math.ceil(w.join(' ').length / 14))) : Math.min(5, Math.ceil(w.length / 2)), goal = w.join(' ').length / n, r = [''];
   for (const x of w) { if (r.at(-1) && r.at(-1).length + x.length / 2 > goal && r.length < n) r.push(x); else r[r.length - 1] = (r.at(-1) + ' ' + x).trim(); }
   return r;
 }
@@ -144,7 +157,8 @@ export function mix(ctx, dest, { song, voice, project }, when, from = 0) {
   if (v && from < z) { const n = ctx.createBufferSource(), h = ctx.createGain(); n.buffer = voice; h.gain.value = 1.3; n.connect(h).connect(dest); n.start(at(Math.max(a, from)), Math.max(0, from - a)); nodes.push(n); } return nodes;
 }
 
-export function build(tpl, clips, grid, text, accent, voice) {
+export function build(tpl, clips, grid, text, accent, voice, size = shapes.tall) {
+  stage(size);
   if (voice) text = { ...text, ...tpl.quiet }; // the template's own running text makes room for the captions
   let shots = [], scenes = [], used = new Map(), n = 0, slot = Infinity, slots = [];
   const P = {
@@ -164,7 +178,7 @@ export function build(tpl, clips, grid, text, accent, voice) {
   if (!tpl.many && clips.length > shots.length) { // more clips than shots: build again with each shot shared out, no faster than one clip a beat
     const room = z => slots.reduce((r, b) => r + Math.max(1, Math.floor(b / z + .01)), 0); slot = [4, 3, 2, 1.5].find(z => room(z) >= clips.length) || 1; shots = []; scenes = []; used = new Map(); n = 0; slots = []; tpl.build(P);
   }
-  return { tpl, grid, shown: tpl.many ? clips.length : new Set(shots.map(s => s.clip)).size, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), land: tpl.land && voice.land, at: Math.max(.1, Math.min(voice.land && tpl.land ? grid.beats[tpl.land(grid.n)] - voice.land : grid.at(4), grid.dur - voice.dur - .3)) } };
+  return { tpl, grid, size, shown: tpl.many ? clips.length : new Set(shots.map(s => s.clip)).size, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), land: tpl.land && voice.land, at: Math.max(.1, Math.min(voice.land && tpl.land ? grid.beats[tpl.land(grid.n)] - voice.land : grid.at(4), grid.dur - voice.dur - .3)) } };
 }
 const srcTime = (s, t) => { const x = s.in + Math.max(0, t - s.t0) * s.speed, d = s.clip.dur; return isFinite(d) && d > 0 ? x % d : x; };
 
@@ -253,13 +267,13 @@ export async function withoutSong(blob, { project, voice, acodec }) {
 export async function exportVideo({ project, song, voice, fps = 30, onProgress, signal }) {
   const mb = await import('../vendor/mediabunny.js');
   if (!('VideoEncoder' in window)) throw new Error('This browser cannot make video files. Use a current version of Chrome, Edge or Safari.');
-  const q = { width: W, height: H, bitrate: 10e6 }, vcodec = await mb.getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], q);
+  const [w, h] = project.size, q = { width: w, height: h, bitrate: 10e6 }, vcodec = await mb.getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], q);
   if (!vcodec) throw new Error('This device has no video encoder the browser can use. Try Chrome on a computer.');
   const aq = { numberOfChannels: 2, sampleRate: 48000, bitrate: 192e3 };
   let extra = false; if (!await mb.canEncodeAudio('aac', aq)) try { extra = true; (await import('../vendor/aac-encoder.js')).registerAacEncoder(); } catch { }
   const run = async acodecs => {
     const acodec = await mb.getFirstEncodableAudioCodec(acodecs, aq);
-    const cv = mk(W, H), kit = new Kit(cv), src = new Exact(mb, project, fps), dur = project.grid.dur;
+    const cv = mk(w, h), kit = new Kit(cv), src = new Exact(mb, project, fps), dur = project.grid.dur;
     const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new mb.BufferTarget() });
     const video = new mb.CanvasSource(cv, { codec: vcodec, bitrate: q.bitrate }); output.addVideoTrack(video, { frameRate: fps });
     const audio = acodec && new mb.AudioBufferSource({ codec: acodec, bitrate: aq.bitrate }); if (audio) output.addAudioTrack(audio);

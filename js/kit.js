@@ -40,16 +40,16 @@ const lines = {
 };
 const clip = (s, n) => s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…';
 
-export function words(theme, id, text, secs, turn = 0) {
+export function words(theme, id, text, secs, turn = 0, wide = false) { // a wide video is not a Short
   const handle = /^@?yourname$/i.test((text.handle || '').trim()) ? '' : (text.handle || '').trim(), T = themes[theme];
   const d = new Date(), Y = d.getFullYear() - (d.getMonth() < 6 ? 1 : 0), given = [text.from, text.to].map(x => String(x || '').trim()), isYear = given.every(x => /^\d{4}$/.test(x)), own = given.every(Boolean) && isYear === (theme === 'newyear'); // a year for New Year, an age for a birthday
   const f = { id, age: own, from: own ? given[0] : String(Y), to: own ? given[1] : String(Y + 1), line: calm(text.line), title: calm(text.title || text.head), offer: calm(text.offer).replace(/\boff\b/, 'off'), end: calm(text.end || text.cta), notes: list(text.notes || text.places || text.punch || text.info), secs: Math.round(secs) };
   const [hook, second, ask] = lines[theme](f)[turn % 3], year = /^\d{4}$/.test(f.from) && theme === 'newyear', tags = [...(year ? [`${f.from}recap`, `newyear${f.to}`] : []), ...T.tags].slice(0, 5); // Instagram allows five
-  const tag = tags.map(t => `#${t}`), title = clip(`${hook.replace(/\.$/, '')} | ${T.name}`.replace(/[<>]/g, ''), 92) + ' #Shorts';
+  const tag = tags.map(t => `#${t}`), title = clip(`${hook.replace(/\.$/, '')} | ${T.name}`.replace(/[<>]/g, ''), 92) + (wide ? '' : ' #Shorts');
   return {
     instagram: `${hook}\n${second}\n\n${ask}${handle ? `\n\n${handle}` : ''}\n\n${tag.join(' ')}`,
-    title, description: `${hook} ${second}\n${ask}${handle ? `\n\n${handle}` : ''}\n\n${['#Shorts', ...tag.filter(t => t !== '#reels').slice(0, 2)].join(' ')}`,
-    tags: [...new Set([...tags.filter(t => t !== 'reels'), `${T.find} video`, `${T.find} shorts`, 'shorts', 'vertical video', 'photo montage'])].join(', ')
+    title, description: `${hook} ${second}\n${ask}${handle ? `\n\n${handle}` : ''}\n\n${[...(wide ? [] : ['#Shorts']), ...tag.filter(t => t !== '#reels').slice(0, wide ? 3 : 2)].join(' ')}`,
+    tags: [...new Set([...tags.filter(t => t !== 'reels'), `${T.find} video`, ...(wide ? [] : [`${T.find} shorts`, 'shorts', 'vertical video']), 'photo montage'])].join(', ')
   };
 }
 // Closest tempo first. Half and double time count, because the beats still meet.
