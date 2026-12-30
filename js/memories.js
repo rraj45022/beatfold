@@ -20,7 +20,7 @@ const sparks = (K, q, cols, count = 5) => {
 // ------------------------------------------------------------------ Year Roll
 const today = new Date(), Y = today.getFullYear() - (today.getMonth() < 6 ? 1 : 0);
 const yearroll = {
-  id: 'yearroll', many: true, land: n => Math.max(8, Math.min(32, n - 4, 4 * Math.round(n * .66 / 4))), name: 'Year Roll', use: 'New Year, birthdays, anniversaries', song: 'midnightturn', tip: 'The first one is the background. The rest flash past as memories, so add lots.',
+  id: 'yearroll', many: true, cover: n => yearroll.land(n) + 1.5, land: n => Math.max(8, Math.min(32, n - 4, 4 * Math.round(n * .66 / 4))), name: 'Year Roll', use: 'New Year, birthdays, anniversaries', song: 'midnightturn', tip: 'The first one is the background. The rest flash past as memories, so add lots.',
   about: 'Your whole year flies past while the number ticks over on the beat. Then it lands, full of your photos.', quiet: { line: '', end: '' },
   demo: ['dusk', 'ridge', 'sea', 'balloons', 'drive', 'cup', 'dunes', 'citrus', 'tunnel', 'bottle'], accents: ['#ffd27a', '#ff9fc0', '#9fd8ff', '#ffffff'], fonts: ['Unbounded'],
   fields: [['from', 'Year or age ending', String(Y)], ['to', 'Year or age starting', String(Y + 1)], ['line', 'Line under it', 'to new beginnings'], ['end', 'Last line', 'see you on the other side']],
@@ -121,7 +121,7 @@ const flythrough = {
 // ------------------------------------------------------------------ Every Moment
 const NX = 27, NY = 48;
 const moments = {
-  id: 'moments', many: true, name: 'Every Moment', use: 'Couples, families, birthdays, thank-yous', song: 'windowseat', tip: 'The first one becomes the big picture. All the others are the small pieces it is made of.',
+  id: 'moments', many: true, cover: n => n - .5, name: 'Every Moment', use: 'Couples, families, birthdays, thank-yous', song: 'windowseat', tip: 'The first one becomes the big picture. All the others are the small pieces it is made of.',
   about: 'Starts inside one photo, then pulls back until hundreds of them turn out to be one big picture.', quiet: { notes: '' },
   demo: ['balloons', 'dusk', 'sea', 'cup', 'dunes', 'ridge', 'citrus', 'bottle', 'drive', 'tunnel'], accents: ['#ffb3a1', '#f7d774', '#a8d5ba', '#c3b5ff'], fonts: ['Instrument Serif'],
   fields: [['notes', 'Notes, separated by commas', 'the ordinary days, the loud ones, the ones we almost forgot'], ['title', 'Title', 'All the little things'], ['end', 'Small line', 'made this']],

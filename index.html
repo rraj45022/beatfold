@@ -70,12 +70,31 @@
   <h2 id="waittitle"></h2><p id="worktext" role="status"></p><div class="prog" id="prog"><i id="fillbar"></i></div><button class="btn light" id="cancel">Cancel</button></dialog>
 
 <section class="done" id="done" hidden><video id="result" controls playsinline loop></video>
-  <div><h2>Your reel is ready</h2><p id="doneinfo"></p><button class="btn go" id="save">Save video</button><p id="savemsg" role="status"></p></div></section>
+  <div><h2>Your reel is ready</h2><p id="doneinfo"></p><div class="acts"><button class="btn go" id="save">Save video</button><button class="btn light" id="share" hidden>Share to an app</button></div><p id="savemsg" role="status"></p></div></section>
+<section class="kit" id="kit" hidden>
+  <h2>Post it</h2><p>Words, a cover and songs for this reel. Change anything before you copy it.</p>
+  <div class="tabs" id="themes" role="group" aria-label="What the reel is about"></div>
+  <div class="kitgrid">
+    <article><h3>Instagram</h3>
+      <label for="igtext">Caption and hashtags</label><textarea id="igtext" rows="9" maxlength="2200"></textarea><p class="hint" id="ignote" role="status"></p>
+      <div class="acts"><button class="btn" data-copy="igtext">Copy caption</button><button class="btn light" id="again">Try another</button></div></article>
+    <article><h3>YouTube Shorts</h3>
+      <label for="yttitle">Title</label><input id="yttitle" maxlength="100"><div class="acts"><button class="btn" data-copy="yttitle">Copy title</button></div>
+      <label for="ytdesc">Description</label><textarea id="ytdesc" rows="5" maxlength="4000"></textarea><div class="acts"><button class="btn" data-copy="ytdesc">Copy description</button></div>
+      <label for="yttags">Tags</label><textarea id="yttags" rows="4" maxlength="500"></textarea><div class="acts"><button class="btn" data-copy="yttags">Copy tags</button></div></article>
+    <article class="cov"><h3>Cover</h3><canvas id="cover" width="1080" height="1920" role="img" aria-label="Cover picture"></canvas>
+      <div><label for="covat">Slide to pick the moment</label><input type="range" id="covat" min="0" max="1000"><div class="acts"><button class="btn" id="covsave">Save cover</button></div><p id="covmsg" class="hint" role="status"></p></div></article>
+    <article class="tunes"><h3>Songs that suit it</h3><p class="hint" id="tunenote"></p><ul id="tunes"></ul>
+      <p><a id="more" target="_blank" rel="noopener">Find more on YouTube</a></p>
+      <p class="hint">To use one, save the copy without music, then add the song from the music library inside Instagram or YouTube. That is where the song is licensed, and business accounts see fewer songs. If you have a song file, add it under Song and make the reel again, so every cut lands on its beat.</p>
+      <div class="acts"><button class="btn light" id="quiet">Save without music</button></div><p id="quietmsg" class="hint" role="status"></p></article>
+  </div>
+</section>
 
 <section class="qa" id="questions"><h2>Questions</h2><div>
   <article><h3>Where do my videos go?</h3><p>Nowhere. Your clips and song are opened, cut and encoded inside your own browser. Nothing is uploaded.</p></article>
   <article><h3>Can I use my own voice?</h3><p>Yes. Choose Your own voice, record it or add a file, and type what it says. The captions follow your voice, and you can edit them any time. If they run early or late, move the timing slider.</p></article>
-  <article><h3>Can I use any song?</h3><p>The cuts follow any song you add, but only post music you have the right to use. The built-in songs were made for Beatfold with AI music tools, and the voice-overs are AI voices.</p></article>
+  <article><h3>Can I use any song?</h3><p>The cuts follow any song you add, but only post music you have the right to use. Finished reels come with song ideas you can add inside Instagram or YouTube. The built-in songs were made for Beatfold with AI music tools, and the voice-overs are AI voices.</p></article>
   <article><h3>Which clips work best?</h3><p>Three to eight clips for most templates, and ten or more photos for Year Roll, Fly Through and Every Moment. Shoot upright, a few seconds each. Short clips loop and the sound in them is left out.</p></article>
   <article><h3>How long does it take?</h3><p>It depends on your device. A recent laptop is quick, an older phone is slower. Keep the page open until it finishes.</p></article>
 </div></section>

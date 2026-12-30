@@ -1,7 +1,8 @@
 import { analyse, grid, makeGrid, bestStart, demoSong } from './audio.js';
-import { Kit, Live, build, mix, exportVideo } from './render.js';
+import { Kit, Live, build, mix, exportVideo, withoutSong } from './render.js';
 import { templates } from './templates.js';
 import { demoClips } from './demo.js';
+import { themes, themeOf, words as kitWords, songsFor, findMore } from './kit.js';
 import { songs, voices } from './library.js';
 import { align, tidy } from './align.js';
 
@@ -266,21 +267,55 @@ const ro = new ResizeObserver(() => pr && wave()); ro.observe($('wave'));
 // ---------- export ----------
 let stop, file, saver = null; if (window.claude?.use) window.claude.use('downloads').then(d => { saver = d; }, () => { });
 $('export').onclick = async () => {
-  if (!pr || busy || recorder) return; say(); pause(); live.drop(); busy = true; stop = new AbortController(); $('export').disabled = true; $('done').hidden = true; const began = performance.now(); let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch { }
+  if (!pr || busy || recorder) return; say(); pause(); live.drop(); busy = true; stop = new AbortController(); $('export').disabled = true; $('done').hidden = $('kit').hidden = true; const began = performance.now(); let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch { }
   let ok = false; try { await cover('Making your video', async () => {
     const r = await exportVideo({ project: pr, song: st.buffer, voice: st.voice, signal: stop.signal, onProgress: p => { const el = (performance.now() - began) / 1000; step(`${Math.round(p * 100)}% done${p > .08 && p < 1 ? `, about ${Math.max(1, Math.round(el / p - el))} seconds left` : ''}`, p); } });
     if (file) URL.revokeObjectURL(file.url); file = { blob: r.blob, url: URL.createObjectURL(r.blob), name: `beatfold-${st.tpl.id}.mp4` };
+    reel = { id: st.tpl.id, text: { ...st.text[st.tpl.id] }, dur: pr.grid.dur, bpm: (pr.grid.n - 1) * 60 / pr.grid.beats[pr.grid.n - 1], project: pr, voice: st.voice, acodec: r.acodec, cover: pr.grid.at(st.tpl.cover ? st.tpl.cover(pr.grid.n) : 3) };
     $('result').src = file.url; $('savemsg').textContent = ''; $('doneinfo').textContent = `${pr.grid.dur.toFixed(1)} seconds, ${(r.blob.size / 1e6).toFixed(1)} MB.` + (r.acodec !== 'aac' || r.vcodec !== 'avc' ? ' This browser saved it in a newer format that some apps refuse. If yours does, make it again in Chrome or Safari.' : '') + (r.acodec ? '' : ' This browser could not add the song.');
     ok = true; }, { cancel: () => stop.abort() });
   } catch (e) { if (e.name !== 'AbortError') { console.error(e); say(`The video could not be made: ${e.message}`); } }
   finally { busy = false; lock?.release?.().catch(() => { }); $('export').disabled = false; }
-  if (ok) { $('done').hidden = false; $('done').scrollIntoView(); } // after the waiting screen closes, so focus does not pull the page back
+  if (ok) { $('done').hidden = false; openKit(); $('done').scrollIntoView(); } // after the waiting screen closes, so focus does not pull the page back
 };
-$('save').onclick = async () => {
-  if (saver) try { await saver.save({ filename: file.name, data: file.blob }); $('savemsg').textContent = 'Saved.'; return; } catch (e) { $('savemsg').textContent = e.code === 'declined' ? 'Not saved. Press Save video to try again.' : 'Saving is not available in this view. Open the page in a browser on a computer to save it.'; return; }
-  if (window.claude?.use) { $('savemsg').textContent = 'Saving is not available in this view. Right-click or long-press the video to save it.'; return; }
-  const a = document.createElement('a'); a.href = file.url; a.download = file.name; a.click(); $('savemsg').textContent = 'Check your downloads.';
-};
+async function keep(blob, name, note) {
+  const out = $(note);
+  if (saver) try { await saver.save({ filename: name, data: blob }); out.textContent = 'Saved.'; return; } catch (e) { out.textContent = e.code === 'declined' ? 'Not saved. Press the button to try again.' : 'Saving is not available in this view. Open the page in a browser on a computer to save it.'; return; }
+  if (window.claude?.use) { out.textContent = 'Saving is not available in this view. Right-click or long-press the picture or video to save it.'; return; }
+  const a = document.createElement('a'), url = URL.createObjectURL(blob); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000); out.textContent = 'Check your downloads.';
+}
+$('save').onclick = () => keep(file.blob, file.name, 'savemsg');
+
+// ---------- post kit ----------
+let theme, take = 0, reel = null; const still = document.createElement('video'); still.muted = true; still.playsInline = true; still.preload = 'auto';
+function fillWords() {
+  const w = kitWords(theme, reel.id, reel.text, reel.dur, take); $('igtext').value = w.instagram; $('yttitle').value = w.title; $('ytdesc').value = w.description; $('yttags').value = w.tags; count();
+}
+function count() { const t = $('igtext').value, n = (t.match(/#[\p{L}\p{M}\p{N}_]+/gu) || []).length; $('ignote').textContent = n > 5 ? `${n} hashtags. Instagram allows 5, so remove ${n - 5}.` : `${n} of 5 hashtags, ${t.length} of 2,200 characters.`; }
+function fillTheme() {
+  $('themes').replaceChildren(...Object.entries(themes).map(([k, t]) => { const b = document.createElement('button'); b.textContent = t.name; b.setAttribute('aria-pressed', k === theme); b.onclick = () => { theme = k; take = 0; fillTheme(); }; return b; }));
+  fillWords(); $('tunenote').textContent = `Your reel runs at ${Math.round(reel.bpm)} beats a minute. Songs near that come first. The cuts will not match a different song exactly.`;
+  $('tunes').replaceChildren(...songsFor(theme, reel.bpm).map(s => {
+    const li = document.createElement('li'), a = document.createElement('div'), l = document.createElement('div'), n = document.createElement('b'), d = document.createElement('span'); n.textContent = s.name; d.textContent = [s.by, s.bpm && `${s.near ? 'close match, ' : ''}about ${s.bpm} beats a minute`, s.note].filter(Boolean).join(' · '); a.append(n, d);
+    for (const [t, u] of [['YouTube', `https://www.youtube.com/results?search_query=${s.q}`], ['Spotify', `https://open.spotify.com/search/${s.q}`]]) { const x = document.createElement('a'); x.href = u; x.target = '_blank'; x.rel = 'noopener'; x.textContent = t; x.setAttribute('aria-label', `Hear ${s.name} on ${t}`); l.append(x); } li.append(a, l); return li;
+  }));
+  $('more').href = `https://www.youtube.com/results?search_query=${findMore(theme)}`;
+}
+let seeking = false, redo = false;
+async function drawCover() { // one seek at a time, always finishing on the latest position
+  if (seeking) { redo = true; return; } seeking = true;
+  do { redo = false; await new Promise(r => { const k = setTimeout(r, 4000); still.onseeked = still.onerror = () => { clearTimeout(k); r(); }; still.currentTime = Math.max(.001, Math.min(reel.dur - .05, $('covat').value / 1000 * reel.dur)); }); if (still.readyState >= 2) $('cover').getContext('2d').drawImage(still, 0, 0, 1080, 1920); } while (redo); seeking = false;
+}
+function openKit() {
+  theme = themeOf(reel.id, reel.text); take = 0; for (const k of ['covmsg', 'quietmsg']) $(k).textContent = ''; fillTheme(); $('kit').hidden = false;
+  $('covat').value = reel.cover / reel.dur * 1000; still.onloadeddata = () => { still.onloadeddata = null; drawCover(); }; still.src = file.url; still.load();
+  let can = false; try { can = navigator.canShare?.({ files: [new File([file.blob], file.name, { type: 'video/mp4' })] }); } catch { } $('share').hidden = !can;
+}
+$('covat').oninput = drawCover; $('igtext').oninput = count; $('again').onclick = () => { take++; fillWords(); };
+$('covsave').onclick = () => $('cover').toBlob(b => keep(b, file.name.replace('.mp4', '-cover.jpg'), 'covmsg'), 'image/jpeg', .92);
+for (const b of document.querySelectorAll('[data-copy]')) { const label = b.textContent; b.onclick = async () => { const el = $(b.dataset.copy); try { await navigator.clipboard.writeText(el.value); b.textContent = 'Copied'; } catch { el.focus(); el.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { } b.textContent = ok ? 'Copied' : 'Selected, now copy it'; } setTimeout(() => { b.textContent = label; }, 2000); }; }
+$('share').onclick = async () => { try { navigator.clipboard?.writeText($('igtext').value).then(() => { $('savemsg').textContent = 'The caption is copied. Paste it in the app.'; }, () => { }); await navigator.share({ files: [new File([file.blob], file.name, { type: 'video/mp4' })] }); } catch (e) { if (e.name !== 'AbortError') $('savemsg').textContent = 'Sharing did not work here. Save the video and post it from your gallery.'; } };
+$('quiet').onclick = async () => { $('quiet').disabled = true; $('quietmsg').textContent = 'Taking the music out…'; try { reel.quiet ||= await withoutSong(file.blob, reel); await keep(reel.quiet, file.name.replace('.mp4', '-no-music.mp4'), 'quietmsg'); } catch (e) { console.error(e); $('quietmsg').textContent = 'The copy could not be made in this browser. In the app you can turn the original sound down instead.'; } finally { $('quiet').disabled = false; } };
 
 // ---------- start ----------
 tabs(); fields(); clipList(); picks(); icon();

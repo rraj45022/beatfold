@@ -239,6 +239,17 @@ export class Exact extends Live {
 
 // Rounds off the few samples too loud for the file, which would crackle if they were cut flat.
 const soften = b => { for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > .7) d[i] = Math.sign(d[i]) * (.7 + .2 * Math.tanh((v - .7) / .2)); } } return b; };
+// The finished video again with the song taken out: the picture is copied as it is, and a voice-over is kept.
+export async function withoutSong(blob, { project, voice, acodec }) {
+  const mb = await import('../vendor/mediabunny.js'), input = new mb.Input({ source: new mb.BlobSource(blob), formats: mb.ALL_FORMATS });
+  try {
+    const track = await input.getPrimaryVideoTrack(), output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new mb.BufferTarget() });
+    const video = new mb.EncodedVideoPacketSource(track.codec), audio = voice && acodec && new mb.AudioBufferSource({ codec: acodec, bitrate: 192e3 }); output.addVideoTrack(video); if (audio) output.addAudioTrack(audio); await output.start();
+    if (audio) { const oc = new OfflineAudioContext(2, Math.ceil(project.grid.dur * 48000), 48000), hush = oc.createBuffer(1, 48000, 48000); mix(oc, oc.destination, { song: hush, voice, project }, 0); await audio.add(soften(await oc.startRendering())); audio.close(); }
+    const meta = { decoderConfig: await track.getDecoderConfig() }; for await (const p of new mb.EncodedPacketSink(track).packets()) await video.add(p, meta);
+    await output.finalize(); return new Blob([output.target.buffer], { type: 'video/mp4' });
+  } finally { input.dispose(); }
+}
 export async function exportVideo({ project, song, voice, fps = 30, onProgress, signal }) {
   const mb = await import('../vendor/mediabunny.js');
   if (!('VideoEncoder' in window)) throw new Error('This browser cannot make video files. Use a current version of Chrome, Edge or Safari.');

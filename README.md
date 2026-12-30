@@ -10,6 +10,7 @@ Run it: `python3 -m http.server 8000` in this folder, then open http://localhost
 - `js/memories.js` the templates that move many pictures at once: Year Roll, Fly Through, Every Moment
 - `js/library.js` built-in songs and voice-overs with word times
 - `js/align.js` times typed words to a recorded voice, in the browser, with no speech recognition
+- `js/kit.js` captions, hashtags and song ideas for a finished reel
 - `js/demo.js` drawn sample footage
 - `assets/` songs and voice-overs made in Invideo (ElevenLabs Music V2.5 and TTS V4); First Fold is our own, made by `demoSong()` in `js/audio.js`
 - `vendor/` Mediabunny (MPL-2.0) and its AAC encoder, built on FFmpeg (LGPL-2.1); heic-to (LGPL-3.0) opens iPhone photos
