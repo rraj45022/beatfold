@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>Beatfold reel maker</title>
-<meta name="claude:search" content="A website for making upright, wide or square reels from templates. A person spins a giant record to pick one of six animated styles by occasion, such as New Year, travel or gym, adds photos and videos, then goes through short steps for song, voice-over and words, and saves an MP4 whose cuts land on the beat. Finished reels come with captions, a cover and song ideas for posting. The page changes colour with the style. Similar to a CapCut template picker or a beat-sync video maker.">
+<meta name="claude:search" content="A website for making upright, wide or square reels from templates. A person spins a giant record to pick one of seven animated styles by occasion, such as a trip, New Year or a birthday, adds photos and videos, then goes through short steps for song, voice-over and words, and saves an MP4 whose cuts land on the beat. Finished reels come with captions, a cover and song ideas for posting. The page changes colour with the style. Similar to a CapCut template picker or a beat-sync video maker.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@700&family=DM+Serif+Display&family=Dela+Gothic+One&family=Instrument+Serif:ital@1&family=Syne:wght@800&family=Unbounded:wght@800&family=Outfit:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@700&family=DM+Serif+Display&family=Barlow+Condensed:wght@600;800&family=Dela+Gothic+One&family=Instrument+Serif:ital@1&family=Syne:wght@800&family=Unbounded:wght@800&family=Outfit:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -40,6 +40,7 @@
 
     <div class="panel" id="p-clips"><h3>Add your photos and videos</h3>
     <p class="hint" id="cliphint"></p>
+    <label class="place" id="placebox" for="place" hidden>Where was it?<input id="place" maxlength="40" autocomplete="off"></label>
     <ul id="clips"></ul>
     <p id="clipsall" hidden><button class="btn light" id="clearclips">Remove all clips</button></p>
     <label class="drop" id="drop"><input type="file" id="files" accept="video/*,image/*,.heic,.heif" multiple><b>Add videos or photos</b><span>Choose files or drop them here</span></label>
@@ -106,7 +107,7 @@
   <details><summary>Can I make wide or square videos?</summary><p>Yes. Pick a shape under the preview: 9:16 for Reels, Shorts and Stories, 16:9 for YouTube and TV, 1:1 for a square post, or 4:5 for the Instagram feed. Every style has its own layout for each shape. Upright photos in a wide video sit over a soft copy of themselves, so faces are not cut off.</p></details>
   <details><summary>Can I use my own voice?</summary><p>Yes. Choose Your own voice, record it or add a file, and type what it says. The captions follow your voice, and you can edit them any time. If they run early or late, move the timing slider.</p></details>
   <details><summary>Can I use any song?</summary><p>The cuts follow any song you add, but only post music you have the right to use. Finished reels come with song ideas you can add inside Instagram or YouTube. The built-in songs were made for Beatfold with AI music tools, and the voice-overs are AI voices.</p></details>
-  <details><summary>Which clips work best?</summary><p>Three to eight clips for most templates, and ten or more photos for Year Roll, Fly Through and Every Moment. Shoot upright for reels and sideways for wide videos, a few seconds each. Short clips loop and the sound in them is left out.</p></details>
+  <details><summary>Which clips work best?</summary><p>Eight to fifteen clips for Trip Film, which looks through each one and skips parts that are dark, blurred or shaky. Three to eight clips for Postcard, Knockout and Big Drop, and ten or more photos for Year Roll, Fly Through and Every Moment. Shoot upright for reels and sideways for wide videos, a few seconds each. Short clips loop and the sound in them is left out.</p></details>
   <details><summary>How long does it take?</summary><p>It depends on your device. A recent laptop is quick, an older phone is slower. Keep the page open until it finishes.</p></details>
 </div></section>
 </main>

@@ -150,6 +150,12 @@ export function makeGrid(b, t0 = 0) {
     pos(t) { let i = 0; while (i < n - 1 && t >= b[i + 1]) i++; return i + (t - b[i]) / (b[i + 1] - b[i]); }
   };
 }
+// The bar where the song lifts the most, with `lead` seconds before it and `tail` after. Null if it never does.
+export function findDrop(song, lead, tail) {
+  const { beats, bar, energy: E } = song; let at = null, top = 0; const mean = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += E[i]; return s / (b - a); };
+  for (let i = bar; i + 8 <= E.length; i += 4) { if (i < 4 || beats[i] < lead - .05 || beats[i] + tail > song.dur + .05) continue; const v = mean(i, i + 8) - mean(Math.max(0, i - 8), i); if (v > top * 1.02) { top = v; at = beats[i]; } }
+  return at;
+}
 // Start of the most energetic stretch, with one quieter bar of run-up if there is one.
 export function bestStart(song, seconds) {
   const n = Math.max(4, Math.round(seconds * song.bpm / 60)), E = song.energy; let best = song.bar, bs = -1;

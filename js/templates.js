@@ -3,6 +3,7 @@
 // draw(K, q, n): K is the drawing kit, q the beats since the scene began, n its length.
 import { W, H, tall, wide, vy, out, inout, back, clamp, hash, lines, words, on, lum } from './render.js';
 import { memories } from './memories.js';
+import { tripfilm } from './film.js';
 
 
 // ------------------------------------------------------------------ Knockout
@@ -214,4 +215,4 @@ const bigdrop = {
       const u = back((q - 1.9) * 2) * (1 + .05 * K.hit); if (q > 1.9) { c.save(); c.translate(W / 2, 1620); c.scale(u, u); c.fillStyle = B; c.beginPath(); c.roundRect(-420, -92, 840, 184, 92); c.fill(); K.text(F.cta.toUpperCase(), 0, 8, DELA, 84, iB, { max: 720, base: 'middle' }); c.restore(); } }); });
   }
 };
-export const templates = [...memories, knockout, postcard, bigdrop];
+export const templates = [tripfilm, ...memories, postcard, knockout, bigdrop]; // travel and memories first

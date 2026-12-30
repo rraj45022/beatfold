@@ -1,5 +1,6 @@
 // Drawing kit shared by every template. The stage is 1080 x 1920 unless another shape is chosen.
 // W and H follow the project being built or drawn, so scenes that use them fill any shape.
+import { bestIn } from './scan.js';
 export let W = 1080, H = 1920;
 export const shapes = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080], feed: [1080, 1350] };
 const stage = ([w, h]) => { W = w; H = h; };
@@ -162,20 +163,22 @@ export function build(tpl, clips, grid, text, accent, voice, size = shapes.tall)
   if (voice) text = { ...text, ...tpl.quiet }; // the template's own running text makes room for the captions
   let shots = [], scenes = [], used = new Map(), n = 0, slot = Infinity, slots = [];
   const P = {
-    n: grid.n, F: text, accent, get pics() { return stills(clips); },
-    shot(from, to, speed = 1) {
+    n: grid.n, F: text, accent, clips, get pics() { return stills(clips); },
+    shot(from, to, speed = 1, clip) { // clip: a chosen one, or the next in line
+      if (clip) return P.one(from, to, speed, clip);
       slots.push(to >= grid.n ? 0 : to - Math.max(0, from)); const m = to >= grid.n ? 1 : Math.max(1, Math.floor((to - Math.max(0, from)) / slot + .01)); if (m === 1) return P.one(from, to, speed);
       const a = Math.max(0, from), cut = i => i === 0 ? from : i === m ? to : Math.round((a + (to - a) * i / m) * 2) / 2, parts = []; for (let i = 0; i < m; i++) parts.push(P.one(cut(i), cut(i + 1), speed)); return { parts, t0: parts[0].t0, t1: parts.at(-1).t1 };
     },
-    one(from, to, speed) {
-      const clip = clips[n++ % clips.length], k = used.get(clip) || 0; used.set(clip, k + 1);
-      const t0 = Math.max(0, grid.at(from)), t1 = grid.at(to), room = Math.max(0, clip.dur - (t1 - t0) * speed - .1);
-      const s = { key: shots.length, clip, t0, t1, speed, in: ((k * .618 + .08) % 1) * room }; shots.push(s); return s; // spread repeat uses across the clip
+    one(from, to, speed, clip = clips[n++ % clips.length]) {
+      const past = used.get(clip) || []; used.set(clip, past);
+      const t0 = Math.max(0, grid.at(from)), t1 = grid.at(to), need = (t1 - t0) * speed, room = Math.max(0, clip.dur - need - .1);
+      const at = clip.scan?.curve ? bestIn(clip, need, past, past.length ? 0 : clip.skip) : ((past.length * .618 + .08) % 1) * room; past.push([at, at + need]); // the best part not shown yet, or spread out if the clip was not scanned
+      const s = { key: shots.length, clip, t0, t1, speed, in: at }; shots.push(s); return s;
     },
     scene(from, to, draw) { scenes.push({ from, to, draw }); }
   };
   tpl.build(P);
-  if (!tpl.many && clips.length > shots.length) { // more clips than shots: build again with each shot shared out, no faster than one clip a beat
+  if (!tpl.many && !tpl.film && clips.length > shots.length) { // more clips than shots: build again with each shot shared out, no faster than one clip a beat
     const room = z => slots.reduce((r, b) => r + Math.max(1, Math.floor(b / z + .01)), 0); slot = [4, 3, 2, 1.5].find(z => room(z) >= clips.length) || 1; shots = []; scenes = []; used = new Map(); n = 0; slots = []; tpl.build(P);
   }
   return { tpl, grid, size, shown: tpl.many ? clips.length : new Set(shots.map(s => s.clip)).size, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), land: tpl.land && voice.land, at: Math.max(.1, Math.min(voice.land && tpl.land ? grid.beats[tpl.land(grid.n)] - voice.land : grid.at(4), grid.dur - voice.dur - .3)) } };

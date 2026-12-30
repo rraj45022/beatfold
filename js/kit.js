@@ -24,7 +24,7 @@ export const themes = {
   shop: { name: 'Shop and launch', tags: ['smallbusiness', 'newdrop', 'shoplocal', 'sale', 'reels'], find: 'product launch', songs: [
     ['Shut Up and Dance', 'WALK THE MOON', 128], ['Uptown Funk', 'Mark Ronson, Bruno Mars', 115], ['Timber', 'Pitbull, Kesha', 130], ['Firework', 'Katy Perry', 124], ['Kar Gayi Chull', 'Badshah, Neha Kakkar', 0, 'Hindi']] }
 };
-const home = { flythrough: 'recap', moments: 'memories', knockout: 'gym', postcard: 'travel', bigdrop: 'shop' };
+const home = { tripfilm: 'travel', flythrough: 'recap', moments: 'memories', knockout: 'gym', postcard: 'travel', bigdrop: 'shop' };
 export const themeOf = (id, f) => id === 'yearroll' ? /^\s*(19|20)\d\d\s*$/.test(f.to) ? 'newyear' : 'birthday' : home[id];
 
 // Three ways to say it. Each is [hook, second line, question].

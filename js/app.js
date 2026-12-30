@@ -1,10 +1,11 @@
-import { analyse, grid, makeGrid, bestStart, demoSong } from './audio.js';
+import { analyse, grid, makeGrid, bestStart, findDrop, demoSong } from './audio.js';
 import { Kit, Live, build, mix, exportVideo, withoutSong, shapes } from './render.js';
 import { templates } from './templates.js';
 import { demoClips } from './demo.js';
 import { themes, themeOf, words as kitWords, songsFor, findMore } from './kit.js';
 import { songs, voices } from './library.js';
 import { align, tidy } from './align.js';
+import { scanVideo, scanPhoto, photoDate, byDate } from './scan.js';
 
 const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PLAY = 'M7 4v16l13-8z', PAUSE = 'M6 4h4v16H6zM14 4h4v16h-4z';
@@ -28,12 +29,12 @@ const demoGrid = makeGrid(Array.from({ length: 33 }, (_, i) => i * 60 / 124));
 const seen = new Set(), eye = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)));
 const phones = templates.map((t, i) => {
   const cv = document.createElement('canvas'); cv.width = 324; cv.height = 576; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${t.name} playing`); $('wheel').append(cv);
-  return { cv, kit: new Kit(cv), live: new Live(300), off: [5.2, 1.6, 3, 9.2, 4.4, 1.2][i], pr: build(t, demoClips(t.demo), demoGrid, Object.fromEntries(t.fields.map(([k, , v]) => [k, v])), t.accents[0]) };
+  return { cv, kit: new Kit(cv), live: new Live(300), off: { tripfilm: .9, yearroll: 5.2, flythrough: 1.6, moments: 3, knockout: 9.2, postcard: 4.4, bigdrop: 1.2 }[t.id], pr: build(t, demoClips(t.demo), demoGrid, Object.fromEntries(t.fields.map(([k, , v]) => [k, v])), t.accents[0]) };
 });
 const paint = (p, t) => p.kit.draw(p.pr, t % demoGrid.dur, p.live.frame);
 
 // The styles sit around a giant record. Turning it brings one to the front and recolours the page.
-const looks = { yearroll: ['New Year', '#ff6a2b', 'counts down to a number full of your photos'], flythrough: ['Recap', '#a98cff', 'flies you down a corridor of your photos'], moments: ['Love and family', '#6cc3f2', 'pulls back from one photo to show them all'], knockout: ['Gym and cars', '#ff4a3d', 'cuts hard on every beat'], postcard: ['Travel', '#ffc12e', 'turns a trip into stamps, maps and prints'], bigdrop: ['Shop and launch', '#ff6fa8', 'shows off your product and your offer'] };
+const looks = { tripfilm: ['Trip film', '#43d49a', 'finds the best bits of your clips and cuts them into a film'], yearroll: ['New Year', '#ff6a2b', 'counts down to a number full of your photos'], flythrough: ['Recap', '#a98cff', 'flies you down a corridor of your photos'], moments: ['Love and family', '#6cc3f2', 'pulls back from one photo to show them all'], knockout: ['Gym and cars', '#ff4a3d', 'cuts hard on every beat'], postcard: ['Postcards', '#ffc12e', 'turns a trip into stamps, maps and prints'], bigdrop: ['Shop and launch', '#ff6fa8', 'shows off your product and your offer'] };
 const N = templates.length; let front = templates.indexOf(st.tpl), spin = front, held = null, idle = !calm, turnedAt = performance.now();
 const wrap = k => ((k + N / 2) % N + N) % N - N / 2, small = () => innerWidth < 700, wheelOf = () => small() ? [620, 24] : [1100, 15.5]; // radius, degrees between styles
 function place() {
@@ -129,7 +130,7 @@ function shape(id) {
 }
 $('shapes').append(...Object.entries(shapes).map(([id, [w, h]]) => { const b = document.createElement('button'), i = document.createElement('i'), s = document.createElement('span'), k = 22 / Math.max(w, h); i.style.width = w * k + 'px'; i.style.height = h * k + 'px'; s.textContent = shapeNames[id].join(' '); b.append(i, s); b.id = 'shape-' + id; b.onclick = () => { if (!busy) shape(id); }; return b; }));
 async function pick(t) {
-  if (busy) return; st.tpl = t; idle = false; turnTo(templates.indexOf(t)); tabs(); fields(); clipList(); picks(); const s = songs.find(x => x.id === t.song);
+  if (busy) return; st.tpl = t; idle = false; inOrder(); turnTo(templates.indexOf(t)); tabs(); fields(); clipList(); picks(); const s = songs.find(x => x.id === t.song);
   if (st.voiceId && st.voiceId !== 'own') { const v = voices.filter(x => x.for === t.id); if (v.length && !v.some(x => x.id === st.voiceId)) await useVoice(v[0].id, false); }
   if (!st.own && s.id !== st.songId) await useBuiltIn(s.id); else rebuild(true); if (!playing) pos = Math.min(2.4, pr?.grid.dur || 0);
 }
@@ -154,10 +155,10 @@ function fields() {
 
 // ---------- clips ----------
 function hint() {
-  const n = st.clips.length, room = pr?.shown ?? n; $('clipsall').hidden = n < 2; steps();
-  $('cliphint').textContent = !n ? 'These are sample clips. They disappear when you add your own.' : room < n ? `${n} added. ${st.tpl.name} has room for about the first ${room} at this length. Pick a longer length, or a template that fits them all: ${templates.filter(t => t.many).map(t => t.name).join(', ')}.` : `${n} added. ${st.tpl.tip || 'They play in this order.'}`;
+  const n = st.clips.length, room = pr?.shown ?? n, film = !!st.tpl.film; $('placebox').hidden = !film || !n; if (document.activeElement !== $('place')) $('place').value = st.text[st.tpl.id].title ?? ''; $('clipsall').hidden = n < 2; steps();
+  $('cliphint').textContent = !n ? 'These are sample clips. They disappear when you add your own.'  : film ? `${n} added${st.sorted ? ', in the order they were filmed' : ''}. ${room < n ? `The best ${room} are used at this length. ` : ''}The best part of each is picked for you. Press ★ on the one for the slow-motion moment${st.clips.some(c => c.kind === 'video') ? ', or ↻ to use another part of a clip' : ''}.` : room < n ? `${n} added. ${st.tpl.name} has room for about the first ${room} at this length. Pick a longer length, or a template that fits them all: ${templates.filter(t => t.many).map(t => t.name).join(', ')}.` : `${n} added. ${st.tpl.tip || 'They play in this order.'}`;
 }
-$('clearclips').onclick = () => { if (busy || reading) return; for (const c of st.clips) if (c.url) URL.revokeObjectURL(c.url); st.clips = []; clipSay(); clipList(); rebuild(); };
+$('clearclips').onclick = () => { if (busy || reading) return; for (const c of st.clips) if (c.url) URL.revokeObjectURL(c.url); st.clips = []; st.moved = st.sorted = false; clipSay(); clipList(); rebuild(); };
 function clipList() {
   const own = st.clips.length > 0; hint();
   $('clips').replaceChildren(...clipsNow().map((c, i, all) => {
@@ -165,10 +166,16 @@ function clipList() {
     if (c.kind === 'demo') { x.scale(.5, .5); x.translate(0, -80); c.draw(x, 1.5); n.textContent = 'Sample'; }
     else { const s = c.view || c.poster; if (s) { const k = Math.max(180 / s.width, 240 / s.height); x.drawImage(s, 90 - s.width * k / 2, 120 - s.height * k / 2, s.width * k, s.height * k); } n.textContent = c.kind === 'image' ? 'Photo' : `${c.dur.toFixed(1)} s`; }
     li.append(cv, n);
-    if (own) { const d = document.createElement('div'); for (const [t, label, off, fn] of [['«', 'Move to first', i === 0, () => all.unshift(all.splice(i, 1)[0])], ['‹', 'Move earlier', i === 0, () => all.splice(i - 1, 0, all.splice(i, 1)[0])], ['›', 'Move later', i === all.length - 1, () => all.splice(i + 1, 0, all.splice(i, 1)[0])], ['×', 'Remove', false, () => { all.splice(i, 1); if (c.url) URL.revokeObjectURL(c.url); }]]) { const b = document.createElement('button'); b.textContent = t; b.disabled = off; b.setAttribute('aria-label', `${label}: clip ${i + 1}`); b.onclick = () => { if (busy) return; fn(); clipList(); rebuild(); }; d.append(b); } li.append(d); }
+    if (own) { const d = document.createElement('div'); for (const [t, label, off, fn] of [['«', 'Move to first', i === 0, () => { moved(); all.unshift(all.splice(i, 1)[0]); }], ['‹', 'Move earlier', i === 0, () => { moved(); all.splice(i - 1, 0, all.splice(i, 1)[0]); }], ['›', 'Move later', i === all.length - 1, () => { moved(); all.splice(i + 1, 0, all.splice(i, 1)[0]); }], ['×', 'Remove', false, () => { all.splice(i, 1); if (c.url) URL.revokeObjectURL(c.url); }]]) { const b = document.createElement('button'); b.textContent = t; b.disabled = off; b.setAttribute('aria-label', `${label}: clip ${i + 1}`); b.onclick = () => { if (busy) return; fn(); clipList(); rebuild(); }; d.append(b); } li.append(d);
+      if (st.tpl.film) { const u = document.createElement('div'); u.className = 'pickers'; const add = (t, label, on, fn) => { const b = document.createElement('button'); b.textContent = t; b.setAttribute('aria-label', `${label}: clip ${i + 1}`); b.title = label; if (on !== null) b.setAttribute('aria-pressed', on); b.onclick = () => { if (busy) return; fn(); clipList(); rebuild(); }; u.append(b); }; if (c.scan?.curve) add('↻', 'Use another part', null, () => { c.skip = ((c.skip || 0) + 1) % 4; }); add('★', 'Slow-motion moment', !!c.star, () => { const on = !c.star; for (const x of all) x.star = false; c.star = on; }); li.append(u); } }
     return li;
   }));
 }
+const moved = () => { st.moved = true; st.sorted = false; };
+// Trip Film tells the trip in order, unless someone has arranged the clips by hand.
+function inOrder() { if (!st.tpl.film || st.moved) return; const r = byDate(st.clips); st.sorted = !!r; if (r) st.clips = r; }
+$('place').oninput = () => { const id = st.tpl.id; st.text[id].title = $('place').value; const w = $(`w-${id}-title`); if (w) w.value = $('place').value; clearTimeout(lag); lag = setTimeout(() => rebuild(), 250); };
+$('place').onfocus = () => $('place').select();
 let uid = 0;
 // Some phones and computers hand over photos with no type, or the wrong one, so look at the bytes and the name too.
 const head = async file => new Uint8Array(await file.slice(0, 32).arrayBuffer());
@@ -195,7 +202,7 @@ async function readPhoto(file, max) {
 }
 async function readClip(file, total) {
   const id = 'c' + uid++;
-  if (await kindOf(file) === 'image') { const { view, full } = await readPhoto(file, total > 60 ? 720 : total > 25 ? 900 : 1100); return { id, kind: 'image', name: file.name, dur: Infinity, view, full, w: view.width, h: view.height }; }
+  if (await kindOf(file) === 'image') { const { view, full } = await readPhoto(file, total > 60 ? 720 : total > 25 ? 900 : 1100); return { id, kind: 'image', name: file.name, dur: Infinity, view, full, w: view.width, h: view.height, scan: scanPhoto(view), taken: await photoDate(file) }; }
   const url = URL.createObjectURL(file), v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
   try {
     const wait = (ev, go) => new Promise((r, j) => { const k = setTimeout(() => j(new Error('timeout')), 15000); v.addEventListener(ev, () => { clearTimeout(k); r(); }, { once: true }); v.onerror = () => { clearTimeout(k); j(new Error('unreadable')); }; go?.(); });
@@ -204,7 +211,8 @@ async function readClip(file, total) {
     const dur = v.duration; await wait('seeked', () => { v.currentTime = Math.min(1, dur * .3); });
     const p = document.createElement('canvas'), k = Math.min(1, 540 / v.videoWidth); p.width = v.videoWidth * k; p.height = v.videoHeight * k; p.getContext('2d').drawImage(v, 0, 0, p.width, p.height);
     const frames = []; if (dur > 1.5) for (const at of total > 25 ? [.08, .7] : [.08, .5, .7, .92]) { await wait('seeked', () => { v.currentTime = dur * at; }); const f = document.createElement('canvas'), z = Math.min(1, (total > 25 ? 360 : 480) / v.videoWidth); f.width = v.videoWidth * z; f.height = v.videoHeight * z; f.getContext('2d').drawImage(v, 0, 0, f.width, f.height); frames.push(f); }
-    return { id, kind: 'video', name: file.name, frames, file, url, dur, poster: p, w: v.videoWidth, h: v.videoHeight };
+    const { taken, scan } = await scanVideo(file, total > 25 ? 1500 : 4000);
+    return { id, kind: 'video', name: file.name, frames, file, url, dur, poster: p, w: v.videoWidth, h: v.videoHeight, taken, scan };
   } catch (e) { URL.revokeObjectURL(url); throw e; } finally { v.removeAttribute('src'); v.load(); }
 }
 const clipSay = m => { $('clipmsg').hidden = !m; $('clipmsg').textContent = m || ''; };
@@ -215,9 +223,9 @@ async function addFiles(list) {
   clipSay(); reading = true; let halt; const halted = new Promise(r => { halt = () => r('halt'); });
   try {
     await cover(all.length > 1 ? 'Adding your clips' : 'Adding your clip', async () => {
-      const got = [], total = st.clips.length + all.length; let next = 0, done = 0, stop = false; const show = () => step(all.length > 1 ? `${done} of ${all.length} ready` : 'Reading it', done / all.length); show(); halted.then(() => { stop = true; });
+      const got = [], total = st.clips.length + all.length; let next = 0, done = 0, stop = false; const show = () => step(all.length > 1 ? `${done} of ${all.length} ready, finding the best parts` : 'Finding the best part', done / all.length); show(); halted.then(() => { stop = true; });
       const work = async () => { while (next < all.length && !stop) { const i = next++, f = all[i]; try { const c = await readClip(f, total); if (stop) { if (c.url) URL.revokeObjectURL(c.url); return; } got[i] = c; } catch (e) { console.warn('clip not read', e); bad.push(f.name || `file ${i + 1}`); } if (!stop) { done++; show(); } } };
-      await Promise.race([Promise.all([work(), work(), work()]), halted]); stop = true; st.clips.push(...got.filter(Boolean)); // three at a time, kept in the order they were chosen
+      await Promise.race([Promise.all([work(), work(), work()]), halted]); stop = true; st.clips.push(...got.filter(Boolean)); inOrder(); // three at a time, kept in the order they were chosen
     }, { cancel: halt });
   } finally { reading = false; }
   clipList(); rebuild();
@@ -247,7 +255,7 @@ function picks() {
   $('voices').replaceChildren(card(!st.voiceId, 'No voice', 'Song only', () => useVoice(null)), card(st.voiceId === 'own', 'Your own voice', own.buffer ? `${own.buffer.duration.toFixed(1)} s, your captions` : 'Record it, edit the captions', () => useVoice('own')), ...[...voices].sort(first).map(v => card(v.id === st.voiceId, v.name, v.by, () => cover('Loading the voice-over', () => useVoice(v.id), { after: 200 }))));
 }
 // Until someone drags the song, its drop stays on the template's big moment.
-const onDrop = () => { const s = !st.own && songs.find(x => x.id === st.songId); if (!s?.drop || !st.tpl.land) return null; const g = grid(st.song, 0, want()); return Math.max(0, s.drop - g.beats[st.tpl.land(g.n)]); };
+const onDrop = () => { const s = !st.own && songs.find(x => x.id === st.songId); if (!st.tpl.land) return null; const g = grid(st.song, 0, want()), lead = g.beats[st.tpl.land(g.n)], drop = s?.drop ?? (st.tpl.film ? findDrop(st.song, lead, g.dur - lead) : null); return drop === null ? null : Math.max(0, drop - lead); };
 const best = () => { st.auto = true; return onDrop() ?? bestStart(st.song, want()); };
 async function useSong(buffer, name) { const s = await analyse(buffer); pause(); st.buffer = buffer; st.song = s; $('songname').textContent = name; st.start = best(); rebuild(true); info(); }
 function info() { const s = st.song; $('songinfo').textContent = `${Math.round(s.bpm)} beats a minute, using ${mmss(st.start)} to ${mmss(st.start + pr.grid.dur)}`; }
@@ -363,7 +371,7 @@ $('quiet').onclick = async () => { $('quiet').disabled = true; $('quietmsg').tex
 
 // ---------- start ----------
 tabs(); fields(); clipList(); picks(); icon(); turnTo(front); place(); shape(st.shape);
-const fonts = Promise.race([Promise.all(['400 80px Anton', '700 80px Caveat', '800 80px Unbounded', '800 80px Syne', 'italic 400 80px "Instrument Serif"', '600 80px Outfit', '400 80px "DM Serif Display"', '400 80px "Dela Gothic One"'].map(f => document.fonts.load(f, 'ABC 30%').catch(() => { }))), new Promise(r => setTimeout(r, 4000))]);
+const fonts = Promise.race([Promise.all(['400 80px Anton', '700 80px Caveat', '800 80px Unbounded', '800 80px Syne', 'italic 400 80px "Instrument Serif"', '600 80px Outfit', '400 80px "DM Serif Display"', '400 80px "Dela Gothic One"', '800 80px "Barlow Condensed"', '600 80px "Barlow Condensed"'].map(f => document.fonts.load(f, 'ABC 30%').catch(() => { }))), new Promise(r => setTimeout(r, 4000))]);
 fonts.then(() => { phones.forEach(p => paint(p, p.off)); sky(.05); requestAnimationFrame(loop); });
 useBuiltIn(st.tpl.song).then(() => { if (!playing) pos = 2.4; });
 window.beatfold = { st, get project() { return pr; } }; // for tests

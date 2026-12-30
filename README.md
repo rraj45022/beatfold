@@ -8,6 +8,8 @@ Run it: `python3 -m http.server 8000` in this folder, then open http://localhost
 - `js/render.js` drawing kit, preview, sound mix and MP4 export
 - `js/templates.js` the templates. Each is one object: words, colours, `build()` for scenes and `caption()` for spoken words
 - `js/memories.js` the templates that move many pictures at once: Year Roll, Fly Through, Every Moment
+- `js/film.js` Trip Film: chooses which clip goes where, then draws the film
+- `js/scan.js` looks through each clip for light, sharpness, shake, movement and colour, finds its best parts, and reads the filming date
 - `js/library.js` built-in songs and voice-overs with word times
 - `js/align.js` times typed words to a recorded voice, in the browser, with no speech recognition
 - `js/kit.js` captions, hashtags and song ideas for a finished reel
@@ -15,6 +17,7 @@ Run it: `python3 -m http.server 8000` in this folder, then open http://localhost
 - `assets/` songs and voice-overs made in Invideo (ElevenLabs Music V2.5 and TTS V4); First Fold is our own, made by `demoSong()` in `js/audio.js`
 - `vendor/` Mediabunny (MPL-2.0) and its AAC encoder, built on FFmpeg (LGPL-2.1); heic-to (LGPL-3.0) opens iPhone photos
 - `test/align.cjs` caption timing against the six built-in recordings
+- `test/scan.cjs` checks that the scanner picks the good part of clips that are shaky at the start and dark or blurred at the end
 - `test/check.cjs` browser checks; run parts separately: `beats`, `sheets`, `export:Knockout`
 
 The tests need Playwright with Chromium. `check.cjs` also needs its own folder of sample clips and songs; its first line lists them.
