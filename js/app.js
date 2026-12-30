@@ -29,7 +29,7 @@ const phones = templates.map((t, i) => {
   const a = document.createElement('article'); a.innerHTML = `<canvas width="324" height="576" role="img" aria-label="${t.name} template playing"></canvas><h3>${t.name}</h3><p>${t.about} <b>${t.use}.</b></p><button class="btn">Use ${t.name}</button>`;
   $('phones').append(a); const cv = a.querySelector('canvas'); eye.observe(cv);
   a.querySelector('button').onclick = () => { pick(t); $('studio').scrollIntoView(); };
-  return { cv, kit: new Kit(cv), live: new Live(300), off: [9.2, 4.4, 1.2][i], pr: build(t, demoClips(t.demo), demoGrid, Object.fromEntries(t.fields.map(([k, , v]) => [k, v])), t.accents[0]) };
+  return { cv, kit: new Kit(cv), live: new Live(300), off: [5.2, 1.6, 3, 9.2, 4.4, 1.2][i], pr: build(t, demoClips(t.demo), demoGrid, Object.fromEntries(t.fields.map(([k, , v]) => [k, v])), t.accents[0]) };
 });
 const paint = (p, t) => p.kit.draw(p.pr, t % demoGrid.dur, p.live.frame);
 
@@ -92,8 +92,8 @@ function rebuild(rewind) {
   pos = rewind ? 0 : Math.min(at, pr.grid.dur); $('seek').value = pos / pr.grid.dur * 1000; if (was) play(pos); wave(); remember();
 }
 async function pick(t) {
-  if (busy) return; st.tpl = t; tabs(); fields(); clipList(); picks(); const s = songs.find(x => x.for === t.id);
-  if (st.voiceId && st.voiceId !== 'own') { const v = voices.filter(x => x.for === t.id); if (!v.some(x => x.id === st.voiceId)) await useVoice(v[0].id, false); }
+  if (busy) return; st.tpl = t; tabs(); fields(); clipList(); picks(); const s = songs.find(x => x.id === t.song);
+  if (st.voiceId && st.voiceId !== 'own') { const v = voices.filter(x => x.for === t.id); if (v.length && !v.some(x => x.id === st.voiceId)) await useVoice(v[0].id, false); }
   if (!st.own && s.id !== st.songId) await useBuiltIn(s.id); else rebuild(true); if (!playing) pos = Math.min(2.4, pr?.grid.dur || 0);
 }
 function tabs() { $('tabs').replaceChildren(...templates.map(t => { const b = document.createElement('button'); b.textContent = t.name; b.setAttribute('aria-pressed', t === st.tpl); b.onclick = () => cover('Loading the template', () => pick(t), { after: 200 }); return b; })); }
@@ -108,7 +108,7 @@ function fields() {
 
 // ---------- clips ----------
 function clipList() {
-  const own = st.clips.length > 0; $('cliphint').textContent = own ? `${st.clips.length} added. They play in this order.` : 'These are sample clips. They disappear when you add your own.';
+  const own = st.clips.length > 0; $('cliphint').textContent = own ? `${st.clips.length} added. ${st.tpl.tip || 'They play in this order.'}` : 'These are sample clips. They disappear when you add your own.';
   $('clips').replaceChildren(...clipsNow().map((c, i, all) => {
     const li = document.createElement('li'), cv = document.createElement('canvas'), n = document.createElement('span'); cv.width = 180; cv.height = 240; const x = cv.getContext('2d');
     if (c.kind === 'demo') { x.scale(.5, .5); x.translate(0, -80); c.draw(x, 1.5); n.textContent = 'Sample'; }
@@ -150,7 +150,8 @@ async function readClip(file) {
     if (!isFinite(v.duration)) await wait('durationchange', () => { v.currentTime = 1e7; }); // recordings with no stored length
     const dur = v.duration; await wait('seeked', () => { v.currentTime = Math.min(1, dur * .3); });
     const p = document.createElement('canvas'), k = Math.min(1, 540 / v.videoWidth); p.width = v.videoWidth * k; p.height = v.videoHeight * k; p.getContext('2d').drawImage(v, 0, 0, p.width, p.height);
-    return { id, kind: 'video', name: file.name, file, url, dur, poster: p, w: v.videoWidth, h: v.videoHeight };
+    const frames = []; if (dur > 1.5) for (const at of [.08, .5, .7, .92]) { await wait('seeked', () => { v.currentTime = dur * at; }); const f = document.createElement('canvas'), z = Math.min(1, 480 / v.videoWidth); f.width = v.videoWidth * z; f.height = v.videoHeight * z; f.getContext('2d').drawImage(v, 0, 0, f.width, f.height); frames.push(f); }
+    return { id, kind: 'video', name: file.name, frames, file, url, dur, poster: p, w: v.videoWidth, h: v.videoHeight };
   } catch (e) { URL.revokeObjectURL(url); throw e; } finally { v.removeAttribute('src'); v.load(); }
 }
 const clipSay = m => { $('clipmsg').hidden = !m; $('clipmsg').textContent = m || ''; };
@@ -274,7 +275,7 @@ $('save').onclick = async () => {
 
 // ---------- start ----------
 tabs(); fields(); clipList(); picks(); icon();
-const fonts = Promise.race([Promise.all(['400 80px Anton', '700 80px Caveat', '400 80px "DM Serif Display"', '400 80px "Dela Gothic One"'].map(f => document.fonts.load(f, 'ABC 30%').catch(() => { }))), new Promise(r => setTimeout(r, 4000))]);
+const fonts = Promise.race([Promise.all(['400 80px Anton', '700 80px Caveat', '800 80px Unbounded', '800 80px Syne', 'italic 400 80px "Instrument Serif"', '600 80px Outfit', '400 80px "DM Serif Display"', '400 80px "Dela Gothic One"'].map(f => document.fonts.load(f, 'ABC 30%').catch(() => { }))), new Promise(r => setTimeout(r, 4000))]);
 fonts.then(() => { phones.forEach(p => paint(p, p.off)); sky(.05); requestAnimationFrame(loop); });
-useBuiltIn(songs.find(s => s.for === st.tpl.id).id).then(() => { if (!playing) pos = 2.4; });
+useBuiltIn(st.tpl.song).then(() => { if (!playing) pos = 2.4; });
 window.beatfold = { st, get project() { return pr; } }; // for tests

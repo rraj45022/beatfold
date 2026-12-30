@@ -7,6 +7,7 @@ Run it: `python3 -m http.server 8000` in this folder, then open http://localhost
 - `js/audio.js` beat, bar and best-section detection
 - `js/render.js` drawing kit, preview, sound mix and MP4 export
 - `js/templates.js` the templates. Each is one object: words, colours, `build()` for scenes and `caption()` for spoken words
+- `js/memories.js` the templates that move many pictures at once: Year Roll, Fly Through, Every Moment
 - `js/library.js` built-in songs and voice-overs with word times
 - `js/align.js` times typed words to a recorded voice, in the browser, with no speech recognition
 - `js/demo.js` drawn sample footage

@@ -1,10 +1,10 @@
 // Built-in songs and voice-overs. Word times come from a transcript of each recording: word start end.
 const V = s => s.trim().split(/\s+/).reduce((r, x, i, a) => (i % 3 === 0 && r.push({ w: x, a: +a[i + 1], b: +a[i + 2] }), r), []);
 export const songs = [
-  { id: 'ironhour', name: 'Iron Hour', mood: 'Hard drums, distorted bass', url: 'assets/music/iron-hour.mp3', for: 'knockout' },
-  { id: 'windowseat', name: 'Window Seat', mood: 'Nylon guitar, felt piano', url: 'assets/music/window-seat.mp3', for: 'postcard' },
-  { id: 'rubberpeel', name: 'Rubber Peel', mood: 'Slap bass, marimba, claps', url: 'assets/music/rubber-peel.mp3', for: 'bigdrop' },
-  { id: 'firstfold', name: 'First Fold', mood: 'Clean synth house', url: null, for: null }
+  { id: 'ironhour', name: 'Iron Hour', mood: 'Hard drums, distorted bass', url: 'assets/music/iron-hour.mp3' },
+  { id: 'windowseat', name: 'Window Seat', mood: 'Nylon guitar, felt piano', url: 'assets/music/window-seat.mp3' },
+  { id: 'rubberpeel', name: 'Rubber Peel', mood: 'Slap bass, marimba, claps', url: 'assets/music/rubber-peel.mp3' },
+  { id: 'firstfold', name: 'First Fold', mood: 'Clean synth house', url: null }
 ];
 export const voices = [
   { id: 'again', name: 'Go again', by: 'Deep, bold', url: 'assets/voice/go-again.mp3', for: 'knockout', dur: 8.44, words: V('Nobody .14 .46 saw .56 .82 the .88 .96 early 1.02 1.26 mornings. 1.32 1.82 Nobody 2.38 2.68 heard 2.72 2.9 the 2.94 3.02 alarm. 3.08 3.48 They 4.1 4.28 only 4.38 4.74 see 4.82 5 the 5.06 5.14 result. 5.18 5.68 So 6.24 6.34 get 6.56 6.72 up. 6.8 6.98 And 7.36 7.48 go 7.64 7.78 again. 7.84 8.22') },

@@ -11,6 +11,13 @@ const ridge = (c, y, amp, off, f, W, H, sharp = 1) => {
 const W = 360, H = 640;
 
 const scenes = {
+  dusk(c, t) { // someone watching the last light
+    c.fillStyle = G(c, 0, 0, 0, 560, '#3d3a7c', '#8a5a9e', '#e8809a', '#ffb58a', '#ffe0a8'); c.fillRect(0, 0, W, H); glow(c, 250, 470, 230, '#ffe9b8', .8);
+    for (let i = 0; i < 26; i++) { const x = ((rnd(i) * 520 + t * (3 + 4 * rnd(i + 9))) % 520) - 80, y = 70 + rnd(i + 50) * 300; c.globalAlpha = .1 + .16 * rnd(i + 3); ell(c, x, y, 60 + 70 * rnd(i + 7), 9 + 16 * rnd(i + 8), i % 3 ? '#ffb3b8' : '#ffd9c2', -.08); } c.globalAlpha = 1;
+    ridge(c, 520, 70, 120 + t * 3, '#a4557a', W, H, 0); ridge(c, 560, 60, 330 + t * 5, '#5c2f5e', W, H, 0); c.fillStyle = '#1c0f26'; c.beginPath(); c.moveTo(0, H); c.lineTo(0, 590); c.quadraticCurveTo(150, 555, W, 585); c.lineTo(W, H); c.fill();
+    c.save(); c.translate(118, 574); ell(c, 0, -92, 11, 13, '#1c0f26'); c.beginPath(); c.moveTo(-6, -80); c.bezierCurveTo(-24, -76, -24, -50, -21, -22); c.lineTo(-13, -22); c.lineTo(-11, 10); c.lineTo(11, 10); c.lineTo(13, -22); c.lineTo(21, -22); c.bezierCurveTo(24, -50, 24, -76, 6, -80); c.fill(); c.restore();
+    c.strokeStyle = '#1c0f26'; c.lineCap = 'round'; for (let i = 0; i < 46; i++) { const x = i * 8 + rnd(i) * 6, h = 22 + rnd(i + 4) * 62, b = Math.sin(t * 1.3 + i * .4) * 6 + 5; c.lineWidth = 1.6; c.beginPath(); c.moveTo(x, 600); c.quadraticCurveTo(x, 600 - h * .6, x + b, 596 - h); c.stroke(); if (i % 4 === 0) ell(c, x + b, 592 - h, 2, 7, '#1c0f26', .2); }
+  },
   ridge(c, t) {
     c.fillStyle = G(c, 0, 0, 0, 430, '#2b2a5c', '#a24a77', '#ff8a5c', '#ffd79a'); c.fillRect(0, 0, W, H);
     glow(c, 235, 330 - t * 4, 190, '#fff0b8', .9); ell(c, 235, 330 - t * 4, 34, 34, '#fff6d8');

@@ -1,16 +1,14 @@
 // A template is data plus one build() that lays scenes on the beat grid.
 // P.n is the number of beats; P.scene(from, to, draw) and P.shot(from, to) take beat numbers.
 // draw(K, q, n): K is the drawing kit, q the beats since the scene began, n its length.
-import { W, H, out, inout, back, clamp, hash, lines } from './render.js';
+import { W, H, out, inout, back, clamp, hash, lines, words, on, lum } from './render.js';
+import { memories } from './memories.js';
 
-const words = s => String(s).split(/[,\n]/).map(x => x.trim()).filter(Boolean);
-const lum = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); return .3 * r + .59 * g + .11 * b; };
-const on = h => lum(h) > .55 ? '#141013' : '#ffffff';
 
 // ------------------------------------------------------------------ Knockout
 const ANTON = '400 $px Anton, Impact, sans-serif';
 const knockout = {
-  id: 'knockout', name: 'Knockout', use: 'Gym, cars, sport, street',
+  id: 'knockout', song: 'ironhour', name: 'Knockout', use: 'Gym, cars, sport, street',
   about: 'Frames shatter, repeat into themselves and turn to ink, with a cut on every beat.', quiet: { punch: '' },
   caption(K, ph, i, u, A) { // one word at a time, slammed on, the last of a phrase in the accent
     const w = ph[i]; if (!w) return; const e = out((u - w.a + .06) * 9), c = K.c, s = w.w.replace(/[.,]/g, '').toUpperCase(), last = i === ph.length - 1, r = (hash(w.a * 9) - .5) * .12; c.translate(W / 2, 1330); c.rotate(r); const z = 1.7 - .7 * e; c.scale(z, z); c.font = ANTON.replace('$', 330); const m = c.measureText(s).width, k = Math.min(1, 860 / m); c.scale(k, k);
@@ -83,7 +81,7 @@ const knockout = {
 // ------------------------------------------------------------------ Postcard
 const SERIF = '400 $px "DM Serif Display", Georgia, serif', HAND = '700 $px Caveat, "Segoe Script", cursive';
 const postcard = {
-  id: 'postcard', name: 'Postcard', use: 'Travel, weddings, family, food',
+  id: 'postcard', song: 'windowseat', name: 'Postcard', use: 'Travel, weddings, family, food',
   about: 'Your trip as paper: airmail stamps, torn edges, a drawn flight path and prints dropped on a table.', quiet: { places: '' },
   caption(K, ph, i, u, A, n) { // written by hand, word by word, then underlined
     const c = K.c, col = '#2b2320'; c.font = HAND.replace('$', 132); const sp = 34, ws = ph.map(w => c.measureText(w.w).width), rows = [[]]; let x = 0; ph.forEach((w, k) => { if (x + ws[k] > 940 && rows.at(-1).length) { rows.push([]); x = 0; } rows.at(-1).push(k); x += ws[k] + sp; });
@@ -159,7 +157,7 @@ const postcard = {
 // ------------------------------------------------------------------ Big Drop
 const DELA = '400 $px "Dela Gothic One", "Arial Black", sans-serif';
 const bigdrop = {
-  id: 'bigdrop', name: 'Big Drop', use: 'Shops, launches, menus, offers',
+  id: 'bigdrop', song: 'rubberpeel', name: 'Big Drop', use: 'Shops, launches, menus, offers',
   about: 'Stretchy letters, a slot machine that lines up your clip, a 3D box and a printed receipt.', quiet: {},
   caption(K, ph, i, u, A) { // bouncing word tiles, the spoken one jumps
     const c = K.c, B = bigdrop.pair[A] || '#2b2cff'; c.font = DELA.replace('$', 92); const pad = 30, sp = 14, ws = ph.map(w => c.measureText(w.w.toUpperCase()).width + pad * 2), rows = [[]]; let x = 0; ph.forEach((w, k) => { if (x + ws[k] > 980 && rows.at(-1).length) { rows.push([]); x = 0; } rows.at(-1).push(k); x += ws[k] + sp; });
@@ -211,4 +209,4 @@ const bigdrop = {
       const u = back((q - 1.9) * 2) * (1 + .05 * K.hit); if (q > 1.9) { c.save(); c.translate(W / 2, 1620); c.scale(u, u); c.fillStyle = B; c.beginPath(); c.roundRect(-420, -92, 840, 184, 92); c.fill(); K.text(F.cta.toUpperCase(), 0, 8, DELA, 84, iB, { max: 720, base: 'middle' }); c.restore(); } });
   }
 };
-export const templates = [knockout, postcard, bigdrop];
+export const templates = [...memories, knockout, postcard, bigdrop];

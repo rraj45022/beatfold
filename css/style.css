@@ -19,7 +19,7 @@ nav{display:flex;gap:clamp(12px,3vw,32px)}nav a:hover{text-decoration:underline;
 .say{max-width:1240px;margin:auto;padding:0 var(--g);display:grid;gap:18px}
 .say p{font-size:19px;font-weight:500;max-width:54ch;background:var(--cream);padding:12px 20px;border-radius:18px;justify-self:start}
 .phones{max-width:1240px;margin:clamp(24px,3vw,44px) auto 0;padding:0 var(--g) clamp(36px,5vw,64px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(18px,4vw,64px)}
-.phones article:nth-child(1) canvas{rotate:-4deg}.phones article:nth-child(2) canvas{translate:0 -10px}.phones article:nth-child(3) canvas{rotate:4deg}
+.phones article:nth-child(3n+1) canvas{rotate:-4deg}.phones article:nth-child(3n+2) canvas{translate:0 -10px}.phones article:nth-child(3n) canvas{rotate:4deg}
 .phones article{display:flex;flex-direction:column;color:var(--cream)}
 .phones canvas{display:block;width:100%;height:auto;aspect-ratio:9/16;border-radius:clamp(18px,2.6vw,34px);border:clamp(5px,.8vw,10px) solid var(--ink);background:#000;box-shadow:0 0 0 2px #0002,0 26px 40px -18px #1f0f1699}
 .phones h3{font-size:26px;margin-top:20px;font-weight:800}.phones p{font-size:16px;margin:4px 0 16px}.phones b{color:var(--lilac);font-weight:600}

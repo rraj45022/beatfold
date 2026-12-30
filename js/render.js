@@ -7,6 +7,23 @@ export const back = x => { x = clamp(x) - 1; return 1 + 2.7 * x ** 3 + 1.7 * x *
 export const hash = i => { const s = Math.sin(i * 91.7 + 3.1) * 43758.5453; return s - Math.floor(s); };
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
+export const words = s => String(s).split(/[,\n]/).map(x => x.trim()).filter(Boolean);
+export const lum = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); return .3 * r + .59 * g + .11 * b; };
+export const on = h => lum(h) > .55 ? '#141013' : '#ffffff';
+
+// Small stills of every clip, for scenes that show many pictures at once. Videos give several moments each.
+const kept = new WeakMap(), drawn = new Map();
+const fitTo = (src, max) => { const w = src.width, h = src.height, k = Math.min(1, max / Math.max(w, h)), c = mk(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; };
+export function stills(clips) {
+  const all = clips.map((clip, of) => {
+    const bank = clip.kind === 'demo' ? drawn : kept, key = clip.kind === 'demo' ? clip.id : clip; if (bank.has(key)) return bank.get(key).map(s => ({ ...s, of }));
+    const src = clip.kind === 'image' ? [clip.bitmap] : clip.kind === 'video' ? [clip.poster, ...(clip.frames || [])] : [1, 3.4, 5.8].map(t => { const c = mk(clip.w * 1.5, clip.h * 1.5), x = c.getContext('2d'); x.scale(1.5, 1.5); clip.draw(x, t); return c; });
+    const r = src.filter(Boolean).map(s => ({ big: fitTo(s, 1000), sm: fitTo(s, 220) })); bank.set(key, r); return r.map(s => ({ ...s, of }));
+  }), out = [];
+  for (let i = 0; i < 8; i++) for (const a of all) if (a[i]) out.push(a[i]); // different clips next to each other
+  return out;
+}
+
 let grainTile;
 function grain() {
   if (grainTile) return grainTile;
@@ -66,6 +83,9 @@ export class Kit {
     if (o.tint) this.fill(o.tint[0], o.tint[2] ?? 1, o.tint[1], x, y, w, h);
     c.restore();
   }
+  pic(p, x, y, w, h) { // one still, cropped to fill
+    const s = Math.max(w, h) * this.cv.width / W > 200 ? p.big : p.sm, k = Math.max(w / s.width, h / s.height), sw = w / k, sh = h / k; this.c.drawImage(s, (s.width - sw) / 2, (s.height - sh) / 2, sw, sh, x, y, w, h);
+  }
   copy() { const l = this.layer('copy'); l.setTransform(1, 0, 0, 1, 0, 0); l.drawImage(this.cv, 0, 0); return this.tmp.copy; }
   raw(fn) { const c = this.c; c.save(); c.setTransform(1, 0, 0, 1, 0, 0); fn(c, this.cv.width, this.cv.height); c.restore(); }
   split(px) { // red and cyan pulled apart
@@ -98,7 +118,8 @@ export class Kit {
   }
 }
 export function lines(str) {
-  const w = String(str).trim().split(/\s+/).filter(Boolean); if (w.length <= 3) return w;
+  const w = String(str).trim().split(/\s+/).filter(Boolean); for (let i = 0; i < w.length - 1; i++) if (w[i].length === 1 && w.length > 2) w.splice(i, 2, w[i] + ' ' + w[i + 1]); // a lone letter would fill the whole width
+  if (w.length <= 3) return w;
   const n = Math.min(5, Math.ceil(w.length / 2)), goal = w.join(' ').length / n, r = [''];
   for (const x of w) { if (r.at(-1) && r.at(-1).length + x.length / 2 > goal && r.length < n) r.push(x); else r[r.length - 1] = (r.at(-1) + ' ' + x).trim(); }
   return r;
@@ -123,7 +144,7 @@ export function build(tpl, clips, grid, text, accent, voice) {
   if (voice) text = { ...text, ...tpl.quiet }; // the template's own running text makes room for the captions
   const shots = [], scenes = [], used = new Map(); let n = 0;
   const P = {
-    n: grid.n, F: text, accent,
+    n: grid.n, F: text, accent, get pics() { return stills(clips); },
     shot(from, to, speed = 1) {
       const clip = clips[n++ % clips.length], k = used.get(clip) || 0; used.set(clip, k + 1);
       const t0 = Math.max(0, grid.at(from)), t1 = grid.at(to), room = Math.max(0, clip.dur - (t1 - t0) * speed - .1);
