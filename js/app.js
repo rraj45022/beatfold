@@ -56,7 +56,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 
 let last = 0;
 function loop(ms) {
-  requestAnimationFrame(loop); if (busy || ms - last < 24) return; last = ms;
+  requestAnimationFrame(loop); if (busy || $('wait').open || ms - last < 24) return; last = ms;
   if (!calm) { if (seen.has($('sky'))) sky(ms / 1000); }
   if (!calm) for (const p of phones) if (seen.has(p.cv)) paint(p, ms / 1000 + p.off);
   if (!pr) return; if (playing && now() >= pr.grid.dur) play(0);
@@ -89,7 +89,7 @@ const clipsNow = () => st.clips.length ? st.clips : demoClips(st.tpl.demo);
 function rebuild(rewind) {
   if (!st.song) return; const was = playing, at = now(); pause(); live.drop();
   if (st.auto) st.start = onDrop() ?? st.start;
-  pr = build(st.tpl, clipsNow(), grid(st.song, st.start, want()), st.text[st.tpl.id], st.accent[st.tpl.id], st.voice && voiceNow()); st.start = pr.grid.t0;
+  pr = build(st.tpl, clipsNow(), grid(st.song, st.start, want()), st.text[st.tpl.id], st.accent[st.tpl.id], st.voice && voiceNow()); st.start = pr.grid.t0; hint();
   pos = rewind ? 0 : Math.min(at, pr.grid.dur); $('seek').value = pos / pr.grid.dur * 1000; if (was) play(pos); wave(); remember();
 }
 async function pick(t) {
@@ -108,14 +108,19 @@ function fields() {
 }
 
 // ---------- clips ----------
+function hint() {
+  const n = st.clips.length, room = pr?.shown ?? n; $('clipsall').hidden = n < 2;
+  $('cliphint').textContent = !n ? 'These are sample clips. They disappear when you add your own.' : room < n ? `${n} added. ${st.tpl.name} has room for about the first ${room} at this length. Pick a longer length, or a template that fits them all: ${templates.filter(t => t.many).map(t => t.name).join(', ')}.` : `${n} added. ${st.tpl.tip || 'They play in this order.'}`;
+}
+$('clearclips').onclick = () => { if (busy || reading) return; for (const c of st.clips) if (c.url) URL.revokeObjectURL(c.url); st.clips = []; clipSay(); clipList(); rebuild(); };
 function clipList() {
-  const own = st.clips.length > 0; $('cliphint').textContent = own ? `${st.clips.length} added. ${st.tpl.tip || 'They play in this order.'}` : 'These are sample clips. They disappear when you add your own.';
+  const own = st.clips.length > 0; hint();
   $('clips').replaceChildren(...clipsNow().map((c, i, all) => {
     const li = document.createElement('li'), cv = document.createElement('canvas'), n = document.createElement('span'); cv.width = 180; cv.height = 240; const x = cv.getContext('2d');
     if (c.kind === 'demo') { x.scale(.5, .5); x.translate(0, -80); c.draw(x, 1.5); n.textContent = 'Sample'; }
-    else { const s = c.bitmap || c.poster; if (s) { const k = Math.max(180 / s.width, 240 / s.height); x.drawImage(s, 90 - s.width * k / 2, 120 - s.height * k / 2, s.width * k, s.height * k); } n.textContent = c.kind === 'image' ? 'Photo' : `${c.dur.toFixed(1)} s`; }
+    else { const s = c.view || c.poster; if (s) { const k = Math.max(180 / s.width, 240 / s.height); x.drawImage(s, 90 - s.width * k / 2, 120 - s.height * k / 2, s.width * k, s.height * k); } n.textContent = c.kind === 'image' ? 'Photo' : `${c.dur.toFixed(1)} s`; }
     li.append(cv, n);
-    if (own) { const d = document.createElement('div'); for (const [t, label, off, fn] of [['‹', 'Move earlier', i === 0, () => all.splice(i - 1, 0, all.splice(i, 1)[0])], ['›', 'Move later', i === all.length - 1, () => all.splice(i + 1, 0, all.splice(i, 1)[0])], ['×', 'Remove', false, () => { all.splice(i, 1); if (c.url) URL.revokeObjectURL(c.url); }]]) { const b = document.createElement('button'); b.textContent = t; b.disabled = off; b.setAttribute('aria-label', `${label}: clip ${i + 1}`); b.onclick = () => { if (busy) return; fn(); clipList(); rebuild(); }; d.append(b); } li.append(d); }
+    if (own) { const d = document.createElement('div'); for (const [t, label, off, fn] of [['«', 'Move to first', i === 0, () => all.unshift(all.splice(i, 1)[0])], ['‹', 'Move earlier', i === 0, () => all.splice(i - 1, 0, all.splice(i, 1)[0])], ['›', 'Move later', i === all.length - 1, () => all.splice(i + 1, 0, all.splice(i, 1)[0])], ['×', 'Remove', false, () => { all.splice(i, 1); if (c.url) URL.revokeObjectURL(c.url); }]]) { const b = document.createElement('button'); b.textContent = t; b.disabled = off; b.setAttribute('aria-label', `${label}: clip ${i + 1}`); b.onclick = () => { if (busy) return; fn(); clipList(); rebuild(); }; d.append(b); } li.append(d); }
     return li;
   }));
 }
@@ -128,7 +133,9 @@ async function kindOf(file) {
   if (isHeic(h) || s.slice(4, 12) === 'ftypavif' || (h[0] === 0xff && h[1] === 0xd8) || s.slice(1, 4) === 'PNG' || s.startsWith('GIF8') || (s.startsWith('RIFF') && s.slice(8, 12) === 'WEBP')) return 'image';
   return file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|avif|hei[cf])$/i.test(file.name) ? 'image' : 'video';
 }
-async function readPhoto(file) {
+const canvasOf = (src, w, h, max) => { const k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'), x = c.getContext('2d'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; };
+// Keeps a screen-size copy to work with and a compressed large one for the export: 60 full photos would not fit in a phone's memory.
+async function readPhoto(file, max) {
   let src;
   try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch {
     // an <img> opens some photos createImageBitmap refuses, such as HEIC in Safari
@@ -137,13 +144,13 @@ async function readPhoto(file) {
     // iPhone photos in browsers that cannot open them: a decoder loaded only when needed
     if (!src) src = await (await import('../vendor/heic-to.js')).heicTo({ blob: file, type: 'bitmap' });
   }
-  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height, k = Math.min(1, 2160 / Math.max(w, h)), c = document.createElement('canvas');
-  if (!w || !h) throw new Error('empty'); c.width = Math.round(w * k); c.height = Math.round(h * k);
-  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); src.close?.(); return c;
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height, big = w && h && canvasOf(src, w, h, 2160); src.close?.();
+  if (!big) throw new Error('empty'); const view = canvasOf(big, big.width, big.height, max); let full = null;
+  if (big.width > view.width) full = await new Promise(r => big.toBlob(r, file.type === 'image/png' ? 'image/png' : 'image/jpeg', .92)); big.width = big.height = 0; return { view, full };
 }
-async function readClip(file) {
+async function readClip(file, total) {
   const id = 'c' + uid++;
-  if (await kindOf(file) === 'image') { const b = await readPhoto(file); return { id, kind: 'image', name: file.name, dur: Infinity, bitmap: b, w: b.width, h: b.height }; }
+  if (await kindOf(file) === 'image') { const { view, full } = await readPhoto(file, total > 60 ? 720 : total > 25 ? 900 : 1100); return { id, kind: 'image', name: file.name, dur: Infinity, view, full, w: view.width, h: view.height }; }
   const url = URL.createObjectURL(file), v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
   try {
     const wait = (ev, go) => new Promise((r, j) => { const k = setTimeout(() => j(new Error('timeout')), 15000); v.addEventListener(ev, () => { clearTimeout(k); r(); }, { once: true }); v.onerror = () => { clearTimeout(k); j(new Error('unreadable')); }; go?.(); });
@@ -151,7 +158,7 @@ async function readClip(file) {
     if (!isFinite(v.duration)) await wait('durationchange', () => { v.currentTime = 1e7; }); // recordings with no stored length
     const dur = v.duration; await wait('seeked', () => { v.currentTime = Math.min(1, dur * .3); });
     const p = document.createElement('canvas'), k = Math.min(1, 540 / v.videoWidth); p.width = v.videoWidth * k; p.height = v.videoHeight * k; p.getContext('2d').drawImage(v, 0, 0, p.width, p.height);
-    const frames = []; if (dur > 1.5) for (const at of [.08, .5, .7, .92]) { await wait('seeked', () => { v.currentTime = dur * at; }); const f = document.createElement('canvas'), z = Math.min(1, 480 / v.videoWidth); f.width = v.videoWidth * z; f.height = v.videoHeight * z; f.getContext('2d').drawImage(v, 0, 0, f.width, f.height); frames.push(f); }
+    const frames = []; if (dur > 1.5) for (const at of total > 25 ? [.08, .7] : [.08, .5, .7, .92]) { await wait('seeked', () => { v.currentTime = dur * at; }); const f = document.createElement('canvas'), z = Math.min(1, (total > 25 ? 360 : 480) / v.videoWidth); f.width = v.videoWidth * z; f.height = v.videoHeight * z; f.getContext('2d').drawImage(v, 0, 0, f.width, f.height); frames.push(f); }
     return { id, kind: 'video', name: file.name, frames, file, url, dur, poster: p, w: v.videoWidth, h: v.videoHeight };
   } catch (e) { URL.revokeObjectURL(url); throw e; } finally { v.removeAttribute('src'); v.load(); }
 }
@@ -163,11 +170,9 @@ async function addFiles(list) {
   clipSay(); reading = true; let halt; const halted = new Promise(r => { halt = () => r('halt'); });
   try {
     await cover(all.length > 1 ? 'Adding your clips' : 'Adding your clip', async () => {
-      for (const [i, f] of all.entries()) {
-        step(`Reading ${i + 1} of ${all.length}`, i / all.length);
-        try { const c = await Promise.race([readClip(f), halted]); if (c === 'halt') break; st.clips.push(c); } catch (e) { console.warn('clip not read', e); bad.push(f.name || `file ${i + 1}`); }
-        step(`Reading ${i + 1} of ${all.length}`, (i + 1) / all.length);
-      }
+      const got = [], total = st.clips.length + all.length; let next = 0, done = 0, stop = false; const show = () => step(all.length > 1 ? `${done} of ${all.length} ready` : 'Reading it', done / all.length); show(); halted.then(() => { stop = true; });
+      const work = async () => { while (next < all.length && !stop) { const i = next++, f = all[i]; try { const c = await readClip(f, total); if (stop) { if (c.url) URL.revokeObjectURL(c.url); return; } got[i] = c; } catch (e) { console.warn('clip not read', e); bad.push(f.name || `file ${i + 1}`); } if (!stop) { done++; show(); } } };
+      await Promise.race([Promise.all([work(), work(), work()]), halted]); stop = true; st.clips.push(...got.filter(Boolean)); // three at a time, kept in the order they were chosen
     }, { cancel: halt });
   } finally { reading = false; }
   clipList(); rebuild();

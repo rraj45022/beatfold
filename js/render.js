@@ -13,12 +13,12 @@ export const on = h => lum(h) > .55 ? '#141013' : '#ffffff';
 
 // Small stills of every clip, for scenes that show many pictures at once. Videos give several moments each.
 const kept = new WeakMap(), drawn = new Map();
-const fitTo = (src, max) => { const w = src.width, h = src.height, k = Math.min(1, max / Math.max(w, h)), c = mk(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; };
+const fitTo = (src, max) => { if (Math.max(src.width, src.height) <= max) return src; const w = src.width, h = src.height, k = Math.min(1, max / Math.max(w, h)), c = mk(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; };
 export function stills(clips) {
   const all = clips.map((clip, of) => {
     const bank = clip.kind === 'demo' ? drawn : kept, key = clip.kind === 'demo' ? clip.id : clip; if (bank.has(key)) return bank.get(key).map(s => ({ ...s, of }));
-    const src = clip.kind === 'image' ? [clip.bitmap] : clip.kind === 'video' ? [clip.poster, ...(clip.frames || [])] : [1, 3.4, 5.8].map(t => { const c = mk(clip.w * 1.5, clip.h * 1.5), x = c.getContext('2d'); x.scale(1.5, 1.5); clip.draw(x, t); return c; });
-    const r = src.filter(Boolean).map(s => ({ big: fitTo(s, 1000), sm: fitTo(s, 220) })); bank.set(key, r); return r.map(s => ({ ...s, of }));
+    const src = clip.kind === 'image' ? [clip.view] : clip.kind === 'video' ? [clip.poster, ...(clip.frames || [])] : [1, 3.4, 5.8].map(t => { const c = mk(clip.w * 1.5, clip.h * 1.5), x = c.getContext('2d'); x.scale(1.5, 1.5); clip.draw(x, t); return c; });
+    const r = src.filter(Boolean).map(s => ({ big: fitTo(s, 1100), sm: fitTo(s, 220) })); bank.set(key, r); return r.map(s => ({ ...s, of }));
   }), out = [];
   for (let i = 0; i < 8; i++) for (const a of all) if (a[i]) out.push(a[i]); // different clips next to each other
   return out;
@@ -31,6 +31,9 @@ function grain() {
   for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = 60 + Math.random() * 135; d.data[i + 3] = 255; }
   c.putImageData(d, 0, 0); return grainTile;
 }
+
+// With many clips one shot shows several in turn, changing on the beat. This finds the current one.
+const part = (shot, t) => { if (!shot.parts) return shot; let r = shot.parts[0]; for (const p of shot.parts) if (t >= p.t0 - 1e-6) r = p; return r; };
 
 export class Kit {
   constructor(canvas) { this.cv = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.tmp = {}; }
@@ -56,7 +59,7 @@ export class Kit {
   }
   // The clip as a printed halftone: one ink, one paper.
   dots(shot, ink, paper, step = 24, z = 1.15) {
-    const f = this.frame(shot, this.t), c = this.c, nx = Math.ceil(W / step) + 1, ny = Math.ceil(H / step) + 1; this.fill(paper); if (!f) return; let s = this.tmp.dot; if (!s || s.width !== nx) { s = this.tmp.dot = mk(nx, ny); s.getContext('2d', { willReadFrequently: true }); }
+    shot = part(shot, this.t); const f = this.frame(shot, this.t), c = this.c, nx = Math.ceil(W / step) + 1, ny = Math.ceil(H / step) + 1; this.fill(paper); if (!f) return; let s = this.tmp.dot; if (!s || s.width !== nx) { s = this.tmp.dot = mk(nx, ny); s.getContext('2d', { willReadFrequently: true }); }
     const q = s.getContext('2d'), k = Math.max(nx / f.w, ny / f.h) * z; q.drawImage(f.src, (nx - f.w * k) / 2, (ny - f.h * k) / 2, f.w * k, f.h * k); const d = q.getImageData(0, 0, nx, ny).data; let lo = 1, hi = 0; for (let i = 0; i < d.length; i += 4) { const l = (d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11) / 255; lo = Math.min(lo, l); hi = Math.max(hi, l); } hi = Math.max(hi, lo + .15); c.fillStyle = ink; c.beginPath();
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const i = (y * nx + x) * 4, l = (((d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11) / 255 - lo) / (hi - lo)) ** .6, r = step * .74 * Math.sqrt(clamp(1.08 - l * 1.15)); if (r > 1) { const X = x * step + (y % 2) * step / 2 - step / 2, Y = y * step; c.moveTo(X + r, Y); c.arc(X, Y, r, 0, 6.3); } } c.fill();
   }
@@ -71,7 +74,7 @@ export class Kit {
   fill(col, a = 1, mode = 'source-over', x = 0, y = 0, w = W, h = H) { const c = this.c; c.save(); c.globalAlpha *= a; c.globalCompositeOperation = mode; c.fillStyle = col; c.fillRect(x, y, w, h); c.restore(); }
   // A clip cropped to fill a box. z zoom, dx/dy pan, r tilt, mono, punch (contrast), tint [colour, mode, alpha]
   img(shot, x = 0, y = 0, w = W, h = H, o = {}) {
-    const f = this.frame(shot, this.t), c = this.c; c.save(); c.globalAlpha *= o.a ?? 1;
+    shot = part(shot, this.t); const f = this.frame(shot, this.t), c = this.c; c.save(); c.globalAlpha *= o.a ?? 1;
     c.beginPath(); o.rad ? c.roundRect(x, y, w, h, o.rad) : c.rect(x, y, w, h); c.clip();
     if (f) {
       const k = clamp((this.t - shot.t0) / (shot.t1 - shot.t0)), z = (o.z ?? 1) * (shot.clip.kind === 'image' ? 1.02 + .1 * k : 1), s = Math.max(w / f.w, h / f.h) * z;
@@ -143,17 +146,25 @@ export function mix(ctx, dest, { song, voice, project }, when, from = 0) {
 
 export function build(tpl, clips, grid, text, accent, voice) {
   if (voice) text = { ...text, ...tpl.quiet }; // the template's own running text makes room for the captions
-  const shots = [], scenes = [], used = new Map(); let n = 0;
+  let shots = [], scenes = [], used = new Map(), n = 0, slot = Infinity, slots = [];
   const P = {
     n: grid.n, F: text, accent, get pics() { return stills(clips); },
     shot(from, to, speed = 1) {
+      slots.push(to >= grid.n ? 0 : to - Math.max(0, from)); const m = to >= grid.n ? 1 : Math.max(1, Math.floor((to - Math.max(0, from)) / slot + .01)); if (m === 1) return P.one(from, to, speed);
+      const a = Math.max(0, from), cut = i => i === 0 ? from : i === m ? to : Math.round((a + (to - a) * i / m) * 2) / 2, parts = []; for (let i = 0; i < m; i++) parts.push(P.one(cut(i), cut(i + 1), speed)); return { parts, t0: parts[0].t0, t1: parts.at(-1).t1 };
+    },
+    one(from, to, speed) {
       const clip = clips[n++ % clips.length], k = used.get(clip) || 0; used.set(clip, k + 1);
       const t0 = Math.max(0, grid.at(from)), t1 = grid.at(to), room = Math.max(0, clip.dur - (t1 - t0) * speed - .1);
       const s = { key: shots.length, clip, t0, t1, speed, in: ((k * .618 + .08) % 1) * room }; shots.push(s); return s; // spread repeat uses across the clip
     },
     scene(from, to, draw) { scenes.push({ from, to, draw }); }
   };
-  tpl.build(P); return { tpl, grid, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), land: tpl.land && voice.land, at: Math.max(.1, Math.min(voice.land && tpl.land ? grid.beats[tpl.land(grid.n)] - voice.land : grid.at(4), grid.dur - voice.dur - .3)) } };
+  tpl.build(P);
+  if (!tpl.many && clips.length > shots.length) { // more clips than shots: build again with each shot shared out, no faster than one clip a beat
+    const room = z => slots.reduce((r, b) => r + Math.max(1, Math.floor(b / z + .01)), 0); slot = [4, 3, 2, 1.5].find(z => room(z) >= clips.length) || 1; shots = []; scenes = []; used = new Map(); n = 0; slots = []; tpl.build(P);
+  }
+  return { tpl, grid, shown: tpl.many ? clips.length : new Set(shots.map(s => s.clip)).size, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), land: tpl.land && voice.land, at: Math.max(.1, Math.min(voice.land && tpl.land ? grid.beats[tpl.land(grid.n)] - voice.land : grid.at(4), grid.dur - voice.dur - .3)) } };
 }
 const srcTime = (s, t) => { const x = s.in + Math.max(0, t - s.t0) * s.speed, d = s.clip.dur; return isFinite(d) && d > 0 ? x % d : x; };
 
@@ -162,7 +173,7 @@ export class Live {
   constructor(res = 360) { this.res = res; this.els = new Map(); this.demo = new Map(); this.free = []; this.playing = false; }
   still(s, t) {
     const { clip } = s;
-    if (clip.kind === 'image') return { src: clip.bitmap, w: clip.w, h: clip.h };
+    if (clip.kind === 'image') return { src: clip.view, w: clip.view.width, h: clip.view.height };
     let d = this.demo.get(clip.id); if (!d) { d = mk(this.res, Math.round(this.res * clip.h / clip.w)); this.demo.set(clip.id, d); }
     const c = d.getContext('2d'), k = this.res / clip.w; c.setTransform(k, 0, 0, k, 0, 0); clip.draw(c, srcTime(s, t)); return { src: d, w: d.width, h: d.height };
   }
@@ -205,6 +216,9 @@ export class Exact extends Live {
   }
   async prepare(t) {
     for (const s of this.project.shots) {
+      if (s.clip.full) { // photos are opened at full size only while they are on screen
+        const near = t > s.t0 - .05 && t < s.t1 + 1; if (near && !this.now.has(s)) { const b = await createImageBitmap(s.clip.full); this.now.set(s, { src: b, w: b.width, h: b.height }); } else if (!near && this.now.has(s)) { this.now.get(s).src.close(); this.now.delete(s); }
+      }
       if (s.clip.kind !== 'video') continue;
       if (t > s.t1 + .02) { const o = this.open.get(s); if (o) { await o.it?.return?.(); o.v?.removeAttribute('src'); this.open.delete(s); this.now.delete(s); } continue; }
       if (t < s.t0 - 1e-6) continue;
@@ -219,7 +233,7 @@ export class Exact extends Live {
       else { const { v } = o; await new Promise(r => { const done = () => { clearTimeout(k); r(); }, k = setTimeout(done, 1500); v.onseeked = done; v.currentTime = srcTime(s, t) + .001; }); this.now.set(s, { src: v, w: v.videoWidth, h: v.videoHeight }); }
     }
   }
-  frame = (s, t) => s.clip.kind === 'video' ? this.now.get(s) : this.still(s, t);
+  frame = (s, t) => s.clip.kind === 'video' ? this.now.get(s) : this.now.get(s) || this.still(s, t);
   async close() { for (const o of this.open.values()) await o.it?.return?.(); for (const p of this.inputs.values()) (await p)?.input.dispose(); }
 }
 

@@ -11,7 +11,7 @@ Run it: `python3 -m http.server 8000` in this folder, then open http://localhost
 - `js/library.js` built-in songs and voice-overs with word times
 - `js/align.js` times typed words to a recorded voice, in the browser, with no speech recognition
 - `js/demo.js` drawn sample footage
-- `assets/` songs and voice-overs made in Invideo (ElevenLabs Music V2.5 and TTS V4)
+- `assets/` songs and voice-overs made in Invideo (ElevenLabs Music V2.5 and TTS V4); First Fold is our own, made by `demoSong()` in `js/audio.js`
 - `vendor/` Mediabunny (MPL-2.0) and its AAC encoder, built on FFmpeg (LGPL-2.1); heic-to (LGPL-3.0) opens iPhone photos
 - `test/align.cjs` caption timing against the six built-in recordings
 - `test/check.cjs` browser checks; run parts separately: `beats`, `sheets`, `export:Knockout`

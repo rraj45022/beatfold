@@ -6,7 +6,7 @@ export const songs = [
   { id: 'ironhour', name: 'Iron Hour', mood: 'Hard drums, distorted bass', url: 'assets/music/iron-hour.mp3' },
   { id: 'windowseat', name: 'Window Seat', mood: 'Nylon guitar, felt piano', url: 'assets/music/window-seat.mp3' },
   { id: 'rubberpeel', name: 'Rubber Peel', mood: 'Slap bass, marimba, claps', url: 'assets/music/rubber-peel.mp3' },
-  { id: 'firstfold', name: 'First Fold', mood: 'Clean synth house', url: null }
+  { id: 'firstfold', name: 'First Fold', mood: 'Clean synth house', url: 'assets/music/first-fold.mp3' }
 ];
 export const voices = [
   { id: 'onemoreyear', name: 'One more year', by: 'Warm, British', url: 'assets/voice/one-more-year.mp3', for: 'yearroll', dur: 9.49, land: 8.22, words: V('One .14 .3 more .4 .6 year .68 .9 of .96 1.06 us. 1.16 1.44 The 1.82 1.92 loud 1.98 2.3 nights. 2.36 2.82 The 3.14 3.22 quiet 3.3 3.66 wins. 3.72 4.18 The 4.49 4.57 people 4.63 4.91 who 4.97 5.09 stayed. 5.19 5.65 Keep 5.97 6.19 all 6.47 6.61 of 6.67 6.75 it. 6.83 7.07 And 7.34 7.46 now... 7.54 7.78 Happy 8.22 8.5 New 8.56 8.7 Year! 8.8 9.24') },

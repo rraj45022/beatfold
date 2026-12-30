@@ -20,7 +20,7 @@ const sparks = (K, q, cols, count = 5) => {
 // ------------------------------------------------------------------ Year Roll
 const today = new Date(), Y = today.getFullYear() - (today.getMonth() < 6 ? 1 : 0);
 const yearroll = {
-  id: 'yearroll', land: n => Math.max(8, Math.min(32, n - 4, 4 * Math.round(n * .66 / 4))), name: 'Year Roll', use: 'New Year, birthdays, anniversaries', song: 'midnightturn', tip: 'The first one is the background. The rest flash past as memories, so add lots.',
+  id: 'yearroll', many: true, land: n => Math.max(8, Math.min(32, n - 4, 4 * Math.round(n * .66 / 4))), name: 'Year Roll', use: 'New Year, birthdays, anniversaries', song: 'midnightturn', tip: 'The first one is the background. The rest flash past as memories, so add lots.',
   about: 'Your whole year flies past while the number ticks over on the beat. Then it lands, full of your photos.', quiet: { line: '', end: '' },
   demo: ['dusk', 'ridge', 'sea', 'balloons', 'drive', 'cup', 'dunes', 'citrus', 'tunnel', 'bottle'], accents: ['#ffd27a', '#ff9fc0', '#9fd8ff', '#ffffff'], fonts: ['Unbounded'],
   fields: [['from', 'Year or age ending', String(Y)], ['to', 'Year or age starting', String(Y + 1)], ['line', 'Line under it', 'to new beginnings'], ['end', 'Last line', 'see you on the other side']],
@@ -30,7 +30,7 @@ const yearroll = {
   },
   build(P) {
     const { n, F, accent: A, pics } = P, D = yearroll.land(n), bg = P.shot(0, n, .6), len = Math.max(F.from.length, F.to.length), a = [...F.from.padStart(len)], b = [...F.to.padStart(len)], T = [];
-    for (let j = 0, id = 0; j < 2 * D - 1; j++) { const left = 1 - j / (2 * D), m = Math.round(11 * left ** 1.15 + (j < 4 ? 5 : .6)); for (let k = 0; k < m; k++, id++) { const h = s => hash(id * 1.37 + s * 51), z = h(1) ** 1.7, ar = [1.45, .75, 1, 1.45][Math.floor(h(2) * 4)], w = mix(130, 520, z) * Math.sqrt(ar); T.push({ t: j / 2 + h(3) * .4, life: mix(.5, 1.7, h(4)), x: -40 + h(5) * (W + 80), y: 60 + h(6) * (H - 120), w, h: w / ar, z, pic: id * 7 % pics.length, a: h(7) > .75 ? .7 : 1, front: z > .35 && h(8) > .55 && j < D }); } }
+    for (let j = 0, id = 0; j < 2 * D - 1; j++) { const left = 1 - j / (2 * D), m = Math.round(11 * left ** 1.15 + (j < 4 ? 5 : .6)); for (let k = 0; k < m; k++, id++) { const h = s => hash(id * 1.37 + s * 51), z = h(1) ** 1.7, ar = [1.45, .75, 1, 1.45][Math.floor(h(2) * 4)], w = mix(130, 520, z) * Math.sqrt(ar); T.push({ t: j / 2 + h(3) * .4, life: mix(.5, 1.7, h(4)), x: -40 + h(5) * (W + 80), y: 60 + h(6) * (H - 120), w, h: w / ar, z, pic: id % pics.length, a: h(7) > .75 ? .7 : 1, front: z > .35 && h(8) > .55 && j < D }); } }
     T.sort((p, q) => p.z - q.z); const still = b.findIndex((ch, i) => ch !== a[i]) < 0 ? 1 : b.findIndex((ch, i) => ch !== a[i]) / len; // share of the number that never moves
     const memories = (K, q, front) => { const c = K.c; for (const m of T) { const u = q - m.t; if (m.front !== front || u < 0 || u > m.life) continue; const burst = m.t < 1.6 ? out(u * 1.5, 3) : 1, g = burst * (1 + .1 * u * (.4 + m.z * 2)), e = out(u * 6), s = .82 + .18 * e, w = m.w * s, h = m.h * s, x = W / 2 + (m.x - W / 2) * g, y = 900 + (m.y - 900) * g; c.save(); c.globalAlpha = m.a * clamp((m.life - u) * 7); c.fillStyle = 'rgba(8,3,18,.3)'; c.fillRect(x - w / 2 + 8, y - h / 2 + 14, w, h); K.pic(pics[m.pic], x - w / 2, y - h / 2, w, h); if (e < 1) { c.globalAlpha *= .7 * (1 - e); c.fillStyle = '#fff'; c.fillRect(x - w / 2, y - h / 2, w, h); } c.restore(); } };
     // The number. Characters that change climb one notch on every beat until the drop.
@@ -57,7 +57,7 @@ const yearroll = {
 
 // ------------------------------------------------------------------ Fly Through
 const flythrough = {
-  id: 'flythrough', name: 'Fly Through', use: 'Recaps, trips, events, portfolios', song: 'firstfold', tip: 'All of them hang on the walls. You fly into the first few, so put your best ones first.',
+  id: 'flythrough', many: true, name: 'Fly Through', use: 'Recaps, trips, events, portfolios', song: 'firstfold', tip: 'All of them hang on the walls. You fly into the first few, so put your best ones first.',
   about: 'A flight down a corridor of your photos, straight into one picture and out the other side.', quiet: { notes: '' },
   demo: ['drive', 'balloons', 'sea', 'tunnel', 'dusk', 'dunes', 'citrus', 'ridge', 'cup', 'ring'], accents: ['#7c5cff', '#ff4d6d', '#12b5a6', '#f4b400'], fonts: ['Syne'],
   fields: [['title', 'Title', 'WHAT A YEAR'], ['notes', 'Flying words, separated by commas', 'new places, old friends, late nights, big moves'], ['end', 'End card', 'ONE MORE TIME'], ['handle', 'Handle', '@yourname']],
@@ -72,7 +72,7 @@ const flythrough = {
       c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = A; for (let i = 0; i < 12; i++) { const z = ((i * 640 - zc) % far + far) % far + 120, s = f / z; c.globalAlpha = .5 * clamp(1 - z / far); c.lineWidth = 10 * s; c.strokeRect(W / 2 - X * s, H / 2 - 1040 * s, 2 * X * s, 2080 * s); } c.restore();
       const first = Math.floor((zc + 260) / CL), last = Math.floor((zc + Math.min(far, stop ?? far)) / CL);
       for (let col = last; col >= first; col--) for (let row = 0; row < 4; row++) for (const side of [-1, 1]) {
-        const h = hash(col * 13 + row * 5 + side), za = Math.max(col * CL - zc + 40, 250), zb = (col + 1) * CL - zc - 40; if (zb < 260) continue; const pic = pics[Math.abs(Math.floor(h * 997) + col + row) % pics.length], y0 = (row - 2) * RH + 22, hh = RH - 44, m = Math.max(2, Math.min(14, Math.round(5200 / za * 2.4))) , full = zb - (col * CL - zc + 40), src = pic.big, vis = clamp((far - za) / 2600), lit = h > .72 ? K.hit * .55 : 0;
+        const h = hash(col * 13 + row * 5 + side), za = Math.max(col * CL - zc + 40, 250), zb = (col + 1) * CL - zc - 40; if (zb < 260) continue; const pic = pics[(col * 8 + row * 2 + (side + 1) / 2) % pics.length], y0 = (row - 2) * RH + 22, hh = RH - 44, m = Math.max(2, Math.min(14, Math.round(5200 / za * 2.4))) , full = zb - (col * CL - zc + 40), src = pic.big, vis = clamp((far - za) / 2600), lit = h > .72 ? K.hit * .55 : 0;
         const sw = src.width, cropH = Math.min(src.height, sw * hh / full), cropW = Math.min(sw, src.height * full / hh), sx = (sw - cropW) / 2, sy = (src.height - cropH) / 2; c.save(); { const s0 = f / za, s1 = f / zb, x0 = W / 2 + side * X * s0, x1 = W / 2 + side * X * s1; c.beginPath(); c.moveTo(x0, H / 2 + y0 * s0); c.lineTo(x1, H / 2 + y0 * s1); c.lineTo(x1, H / 2 + (y0 + hh) * s1); c.lineTo(x0, H / 2 + (y0 + hh) * s0); c.clip(); } c.globalAlpha = vis;
         for (let i = m - 1; i >= 0; i--) { const u0 = 1 / mix(1 / za, 1 / zb, i / m), u1 = 1 / mix(1 / za, 1 / zb, (i + 1) / m), s0 = f / u0, s1 = f / u1, xl = W / 2 + side * X * s0, xr = W / 2 + side * X * s1, s = s0, q0 = (u0 - (zb - full)) / full, q1 = (u1 - (zb - full)) / full; if (Math.min(xl, xr) > W + 200 || Math.max(xl, xr) < -200) continue; const a0 = side < 0 ? q0 : 1 - q1, dx = Math.min(xl, xr); c.drawImage(src, sx + a0 * cropW, sy, Math.max(1, (q1 - q0) * cropW), cropH, dx - .6, H / 2 + y0 * s, Math.abs(xr - xl) + 1.2, hh * s); } c.restore();
         if (lit > .02) { c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = lit * vis; c.fillStyle = A; c.beginPath(); const s0 = f / za, s1 = f / zb; c.moveTo(W / 2 + side * X * s0, H / 2 + y0 * s0); c.lineTo(W / 2 + side * X * s1, H / 2 + y0 * s1); c.lineTo(W / 2 + side * X * s1, H / 2 + (y0 + hh) * s1); c.lineTo(W / 2 + side * X * s0, H / 2 + (y0 + hh) * s0); c.fill(); c.restore(); }
@@ -96,7 +96,7 @@ const flythrough = {
     const ring = Math.min(14, Math.max(10, pics.length)), st = base;
     P.scene(end, n, (K, q) => { // the pictures swing into a turning ring around the last words
       const c = K.c, o = out(q * .8, 3); hall(K, st + 700 * q); K.fill('#07040f', .62 * o); const L = []; for (let i = 0; i < ring; i++) { const a = i / ring * TAU + q * .32 + (1 - o) * 2.4; L.push([Math.cos(a), Math.sin(a), i]); }
-      L.sort((x, y) => x[0] - y[0]); const put = front => { for (const [z, x, i] of L) if ((z > 0) === front) { const s = 1.35 / (1.9 - z * .75) * o, w = 300 * s, h = 400 * s, X0 = W / 2 + x * 560 * o; c.save(); c.globalAlpha = o; soft(c, 40); c.translate(X0, front ? 1390 + (z - .5) * 120 : 400 - (z + .5) * 90); c.rotate(x * .12); K.pic(pics[(i * 3) % pics.length], -w / 2, -h / 2, w, h); c.restore(); } };
+      L.sort((x, y) => x[0] - y[0]); const put = front => { for (const [z, x, i] of L) if ((z > 0) === front) { const s = 1.35 / (1.9 - z * .75) * o, w = 300 * s, h = 400 * s, X0 = W / 2 + x * 560 * o; c.save(); c.globalAlpha = o; soft(c, 40); c.translate(X0, front ? 1390 + (z - .5) * 120 : 400 - (z + .5) * 90); c.rotate(x * .12); K.pic(pics[i % pics.length], -w / 2, -h / 2, w, h); c.restore(); } };
       put(false); c.save(); c.translate(W / 2, 900); const e = back((q - .3) * 1.8); c.scale(e, e); c.translate(-W / 2, -900); if (e > 0) { soft(c, 50); K.stack(F.end.toUpperCase(), 90, 610, W - 180, 560, SYNE, '#ffffff', { gap: 28 }); } c.restore(); put(true); if (q > 1.6) K.text(F.handle, W / 2, 1795, OUT, 60, '#ffffff', { a: clamp((q - 1.6) * 3), max: 800 }); K.grain(.1);
     });
   }
@@ -105,7 +105,7 @@ const flythrough = {
 // ------------------------------------------------------------------ Every Moment
 const NX = 27, NY = 48;
 const moments = {
-  id: 'moments', name: 'Every Moment', use: 'Couples, families, birthdays, thank-yous', song: 'windowseat', tip: 'The first one becomes the big picture. All the others are the small pieces it is made of.',
+  id: 'moments', many: true, name: 'Every Moment', use: 'Couples, families, birthdays, thank-yous', song: 'windowseat', tip: 'The first one becomes the big picture. All the others are the small pieces it is made of.',
   about: 'Starts inside one photo, then pulls back until hundreds of them turn out to be one big picture.', quiet: { notes: '' },
   demo: ['balloons', 'dusk', 'sea', 'cup', 'dunes', 'ridge', 'citrus', 'bottle', 'drive', 'tunnel'], accents: ['#ffb3a1', '#f7d774', '#a8d5ba', '#c3b5ff'], fonts: ['Instrument Serif'],
   fields: [['notes', 'Notes, separated by commas', 'the ordinary days, the loud ones, the ones we almost forgot'], ['title', 'Title', 'All the little things'], ['end', 'Small line', 'made this']],
