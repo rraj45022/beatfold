@@ -33,6 +33,21 @@ const yearroll = {
     for (let j = 0, id = 0; j < 2 * D - 1; j++) { const left = 1 - j / (2 * D), m = Math.round(11 * left ** 1.15 + (j < 4 ? 5 : .6)); for (let k = 0; k < m; k++, id++) { const h = s => hash(id * 1.37 + s * 51), z = h(1) ** 1.7, ar = [1.45, .75, 1, 1.45][Math.floor(h(2) * 4)], w = mix(130, 520, z) * Math.sqrt(ar); T.push({ t: j / 2 + h(3) * .4, life: mix(.5, 1.7, h(4)), x: -40 + h(5) * (W + 80), y: 60 + h(6) * (H - 120), w, h: w / ar, z, pic: id % pics.length, a: h(7) > .75 ? .7 : 1, front: z > .35 && h(8) > .55 && j < D }); } }
     T.sort((p, q) => p.z - q.z); const still = b.findIndex((ch, i) => ch !== a[i]) < 0 ? 1 : b.findIndex((ch, i) => ch !== a[i]) / len; // share of the number that never moves
     const memories = (K, q, front) => { const c = K.c; for (const m of T) { const u = q - m.t; if (m.front !== front || u < 0 || u > m.life) continue; const burst = m.t < 1.6 ? out(u * 1.5, 3) : 1, g = burst * (1 + .1 * u * (.4 + m.z * 2)), e = out(u * 6), s = .82 + .18 * e, w = m.w * s, h = m.h * s, x = W / 2 + (m.x - W / 2) * g, y = 900 + (m.y - 900) * g; c.save(); c.globalAlpha = m.a * clamp((m.life - u) * 7); c.fillStyle = 'rgba(8,3,18,.3)'; c.fillRect(x - w / 2 + 8, y - h / 2 + 14, w, h); K.pic(pics[m.pic], x - w / 2, y - h / 2, w, h); if (e < 1) { c.globalAlpha *= .7 * (1 - e); c.fillStyle = '#fff'; c.fillRect(x - w / 2, y - h / 2, w, h); } c.restore(); } };
+    // After the landing the year replays behind the number, in a new layout every four beats, until the last four.
+    const back0 = D + 4, back1 = n - 4, full = {}; for (let q = back0; q < back1; q++) if (Math.floor((q - back0) / 4) % 4 === 0) full[q] = P.shot(q, q + 1);
+    const replay = (K, q) => {
+      const c = K.c, v = q - back0, block = Math.floor(v / 4), w = v % 4, i0 = block * 13 + 1, pop = x => out(x * 3, 3), at = i => pics[(i % pics.length + pics.length) % pics.length], kind = block % 4;
+      if (kind === 0) { const s = full[Math.floor(q)], f = q % 1; if (s) { c.save(); c.translate(W / 2, H / 2); c.rotate((Math.floor(q) % 2 ? .05 : -.05) * (1 - pop(f))); const z = 1.1 + .25 * (1 - pop(f)); c.scale(z, z); K.img(s, -W / 2, -H / 2, W, H, { z: 1.02, punch: .5 }); c.restore(); } }
+      if (kind === 1) { // photos stream out of the number towards you
+        K.fill('#12062a', .55); const N = 44, L = []; for (let i = 0; i < N; i++) { const p = ((i / N + v * .16 + .12 * out(w % 1, 3) / 4) % 1), lap = Math.floor(i / N + v * .16); L.push([p, i, lap]); } L.sort((a, b) => a[0] - b[0]);
+        for (const [p, i, lap] of L) { const a = i * 2.399, d = p ** 2.2 * 1500, z = 40 + p ** 1.8 * 620, m = at(i + lap * N), ar = m.big.width / m.big.height, h = z / Math.sqrt(ar), wd = h * ar; c.save(); c.globalAlpha = clamp(p * 6) * clamp((1 - p) * 6); c.translate(W / 2 + Math.cos(a) * (150 + d * .8), 900 + Math.sin(a) * (60 + d)); c.rotate(Math.sin(i * 5) * .25 * p); K.pic(m, -wd / 2, -h / 2, wd, h); c.restore(); }
+      }
+      if (kind === 2) for (let k = 0; k < 6; k++) { // six windows, two of them changing on every half beat
+        const turn = Math.floor((v * 2 + (k * 2) % 3) / 3), f = ((v * 2 + (k * 2) % 3) % 3) / 2, e = v < .5 ? pop(v * 2 - k * .1) : pop(f), x = (k % 2) * W / 2, y = Math.floor(k / 2) * H / 3; c.save(); c.beginPath(); c.rect(x + 5, y + 5, W / 2 - 10, H / 3 - 10); c.clip(); const z = 1.3 - .24 * e + .03 * f; c.translate(x + W / 4, y + H / 6); c.scale(z, z); K.pic(at(i0 + k + turn * 6), -W / 4, -H / 6, W / 2, H / 3); c.restore(); if (v > .5 && f < .3) { c.save(); c.globalAlpha = .4 * (1 - f / .3); c.fillStyle = '#fff'; c.fillRect(x, y, W / 2, H / 3); c.restore(); }
+      }
+      if (kind === 3) { const go = Math.floor(w) + out(w % 1, 3); K.fill('#0c0519'); for (let r = 0; r < 5; r++) for (let k = -2; k < 6; k++) { const off = (go * (r % 2 ? 1 : -1) * 210) % 340, idx = k - (r % 2 ? 1 : -1) * Math.floor(go * 210 / 340); K.pic(at(i0 + r * 9 + idx), k * 340 + off + 6, r * 384 + 6, 328, 372); } } // rows sliding against each other, a step a beat
+      K.fill('#12062a', kind === 1 ? 0 : .3); K.fill('#fff', .55 * clamp(1 - w * 4));
+    };
     // The number. Characters that change climb one notch on every beat until the drop.
     const number = (K, c, q, col, shadow) => {
       c.save(); c.font = UNB.replace('$', 300); const ws = b.map((ch, i) => Math.max(c.measureText(ch).width, c.measureText(a[i]).width)), tot = ws.reduce((s, w) => s + w, 0), k = Math.min(1.25, 960 / tot), pop = q >= D ? 1 + .22 * Math.exp(-(q - D) * 3.2) : 1 + .012 * K.hit; c.translate(W / 2, 960); c.scale(k * pop, k * pop); c.textAlign = 'center'; c.fillStyle = col; if (shadow) soft(c, 50, 'rgba(20,6,40,.6)');
@@ -44,13 +59,14 @@ const yearroll = {
     P.scene(0, n, (K, q) => {
       const c = K.c, u = q - D, land = u >= 0;
       K.img(bg, 0, 0, W, H, { z: 1.08 + .1 * q / n + (land ? .1 * Math.exp(-u * 2.5) : 0), punch: .35, mono: land ? 0 : .4 * clamp(q / 2) }); K.fill('#1a0b33', land ? .12 : .3); { const g = c.createRadialGradient(W / 2, 900, 0, W / 2, 900, 760); g.addColorStop(0, '#12062866'); g.addColorStop(1, '#12062800'); K.fill(g); }
+      const again = q >= back0 && q < back1; if (again) replay(K, q); if (q >= back1 && back1 > back0) K.fill('#fff', .6 * clamp(1 - (q - back1) * 3));
       memories(K, q, false); if (q > 1.4) number(K, c, q, '#ffffff', true); memories(K, q, true);
       if (land) {
         if (u < 3) { const L = K.layer('num'), main = K.c; number(K, L, q, '#ffffff'); L.globalCompositeOperation = 'source-in'; const f = K.layer('fill'); K.c = f; for (let j = 0; j < 7; j++) for (let i = -1; i < 8; i++) K.pic(pics[(j * 5 + i * 3 + 11) % pics.length], i * 160 + (j % 2 ? 1 : -1) * u * 60, 640 + j * 110, 160, 110); K.c = main; L.setTransform(1, 0, 0, 1, 0, 0); L.drawImage(K.tmp.fill, 0, 0); K.raw(r => { r.globalAlpha = clamp((3 - u) * 1.2); r.drawImage(K.tmp.num, 0, 0); }); }
         c.save(); c.strokeStyle = A; c.globalAlpha = clamp(1 - u * .8); c.lineWidth = 60 * clamp(1 - u); if (u < 1) { c.beginPath(); c.arc(W / 2, 900, 1500 * out(u, 3), 0, TAU); c.stroke(); } c.restore();
         sparks(K, u, [A, '#ffffff', '#ffb46b', '#ff7fa8'], Math.ceil((n - D) / .75)); K.fill('#fff', .92 * clamp(1 - u * 3.2)); if (u < .7) K.rush(.12 * (1 - u / .7));
       }
-      { const go = land ? inout(u * 1.2) : 0, low = still < .3 ? 1 : 0; typed(K, F.line, (q - 4) / 3, mix(low ? W / 2 : 60 + still * 480, W / 2, go), mix(low ? 1480 : 1180, 1180, go), OUT, mix(70, 82, go), land ? A : '#ffffff', { max: low || land ? 900 : Math.max(300, still * 960 - 40) }); } if (land) typed(K, F.end, (u - 1.5) / 2, W / 2, 1700, OUT, 56, '#ffffff', { a: .95 }); K.grain(.12);
+      { const go = land ? inout(u * 1.2) : 0, low = still < .3 ? 1 : 0; typed(K, F.line, (q - 4) / 3, mix(low ? W / 2 : 60 + still * 480, W / 2, go), mix(low ? 1480 : 1180, 1180, go), OUT, mix(70, 82, go), land ? A : '#ffffff', { max: low || land ? 900 : Math.max(300, still * 960 - 40) }); } if (land) typed(K, F.end, again ? 0 : (q - Math.max(D + 1.5, back1 > back0 ? back1 + .2 : 0)) / 2, W / 2, 1700, OUT, 56, '#ffffff', { a: .95 }); K.grain(.12);
     });
   }
 };
@@ -114,7 +130,7 @@ const moments = {
     rows.forEach((r, j) => { const wd = r.reduce((s, k) => s + ws[k] + sp, -sp), y = 1380 + j * 150, g = out((u - ph[r[0]].a + .1) * 4); let px = W / 2 - wd / 2; if (g <= 0) return; c.fillStyle = A; c.beginPath(); c.roundRect(px - 40, y - 108, (wd + 80) * g, 146, 73); c.fill(); for (const k of r) { const e = out((u - ph[k].a + .06) * 6); if (e > 0) { c.save(); c.globalAlpha = e; c.fillStyle = '#23131a'; c.fillText(ph[k].w, px, y + 20 * (1 - e)); c.restore(); } px += ws[k] + sp; } });
   },
   build(P) {
-    const { n, F, accent: A, pics } = P, notes = words(F.notes), D = Math.max(8, Math.min(n - 4, 4 * Math.round(n * .68 / 4))), hero = P.shot(D - 1, n), star = pics[0], rest = pics.filter(p => p.of !== star.of), small = rest.length ? rest : pics;
+    const { n, F, accent: A, pics } = P, notes = words(F.notes), D = Math.max(8, 4 * Math.round((n - clamp(n * .32, 4, 12)) / 4)), hero = P.shot(D - 1, n), star = pics[0], rest = pics.filter(p => p.of !== star.of), small = rest.length ? rest : pics;
     // colour of the big picture behind every small one
     const cv = document.createElement('canvas'); cv.width = NX; cv.height = NY; const cc = cv.getContext('2d', { willReadFrequently: true }), k0 = Math.max(NX / star.big.width, NY / star.big.height) * 1.04; cc.imageSmoothingQuality = 'high'; cc.drawImage(star.big, (NX - star.big.width * k0) / 2, (NY - star.big.height * k0) / 2, star.big.width * k0, star.big.height * k0); const px = cc.getImageData(0, 0, NX, NY).data;
     const steps = small.map((_, d) => d).filter(d => d && small.every((p, i) => p.of !== small[(i + d) % small.length].of)), row = [0]; for (let j = 1; j < NY; j++) row.push(row[j - 1] + (steps.length ? steps[Math.floor(hash(j * 7) * steps.length)] : 1)); // no clip sits above itself
