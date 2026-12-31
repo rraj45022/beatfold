@@ -2,7 +2,7 @@
 // part of each, in the order given, with the best-looking clip saved for slow motion on the drop.
 // It is dressed as a road sign, and the place name opens up into the footage.
 import { W, H, wide, tall, out, inout, clamp, on } from './render.js';
-import { panAt } from './scan.js';
+import { panAt, mainPart } from './scan.js';
 const SIGN = '800 $px "Barlow Condensed", "Arial Narrow", sans-serif', INFO = '600 $px "Barlow Condensed", "Arial Narrow", sans-serif';
 const mk = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
@@ -36,23 +36,40 @@ function plate(K, s, A, q, len) {
 const dayOf = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return Math.round((d - d.getTimezoneOffset() * 6e4) / 864e5); };
 const look = c => c.kind === 'demo' ? .5 : c.scan ? c.scan.look : .35, worthOf = c => c.kind === 'demo' ? .5 : c.scan ? c.scan.q : .35;
 
-/** Which clip goes where. Exported for the tests. */
-export function cast(clips, n) {
-  const land = tripfilm.land(n), end = n - 4, bars = (land - 4) / 4, lens = [];
-  for (let i = 0; i < bars; i++) lens.push(...(i === bars - 1 ? bars === 1 ? [2, 1, .5, .5] : [1, 1, .5, .5, .5, .5] : i % 3 === 0 ? [2, 2] : i % 3 === 1 ? [2, 1, 1] : [1, 1, 1, 1]));
-  const after = []; for (let b = land + 4, i = 0; b < end; b += 4, i++) after.push(i % 2 ? 'cuts' : 'lanes');
-  const slots = 1 + lens.length + after.length * 3 + 1; let hero = clips.find(c => c.star), rest = clips;
-  if (clips.length > 1) { if (!hero) { const from = clips.length > 3 ? clips.slice(1) : clips; hero = from.reduce((m, c) => look(c) > look(m) + 1e-6 ? c : m); } rest = clips.filter(c => c !== hero); } else hero = clips[0];
-  // leave out clips that are nearly all dark, blurred or shaky, as long as plenty remain
-  const mid = rest.map(worthOf).sort((a, b) => a - b)[Math.floor(rest.length / 2)], good = rest.filter(c => worthOf(c) > Math.min(.22, mid * .5)); if (good.length >= 6) rest = good;
-  if (rest.length > slots) { const keep = new Set([...rest].sort((a, b) => worthOf(b) - worthOf(a)).slice(0, slots)); rest = rest.filter(c => keep.has(c)); }
-  return { land, end, lens, after, hero, rest };
+const TITLE = 4, BYE = 4, MOST = 120; // beats for the opening and closing signs, and the longest film in seconds
+const even = x => 2 * Math.round(x / 2), sum = a => a.reduce((x, y) => x + y, 0);
+// Beats a clip would like: its main part, or half speed for the big moment. The first and last also play behind the signs.
+function wish(c, per, hero, edge) {
+  const secs = c.kind === 'image' ? hero ? 5 : 3.5 : c.kind === 'demo' ? 5 : hero ? Math.min(5.5, mainPart(c, 2.5) / .5) : mainPart(c), most = isFinite(c.dur) ? (c.dur / (hero ? .5 : 1) - .1) / per - (edge ? 2.5 : .5) : 99;
+  return Math.max(2, Math.min(even(secs / per), 2 * Math.floor(most / 2)));
+}
+function choose(clips) {
+  let hero = clips.find(c => c.star), rest = clips; if (clips.length < 2) return { hero: clips[0], rest: [] };
+  if (!hero) { const from = clips.length > 3 ? clips.slice(1) : clips; hero = from.reduce((m, c) => look(c) > look(m) + 1e-6 ? c : m); } rest = clips.filter(c => c !== hero);
+  const good = rest.filter(c => worthOf(c) > .06); return { hero, rest: good.length >= 3 ? good : rest }; // only clips with almost nothing to see are left out
+}
+/** Beats for a film where every clip gets its main part. */
+export function natural(clips, per) { const { hero, rest } = choose(clips), n = TITLE + BYE + wish(hero, per, true) + sum(rest.map((c, i) => wish(c, per, false, !i || i === rest.length - 1))); return Math.max(12, Math.min(4 * Math.floor(MOST / per / 4), 4 * Math.round(n / 4))); }
+/** Which clip goes where, for n beats of `per` seconds. cue: the beat the song's drop can fall on at the latest. */
+export function cast(clips, n, per = .5, cue = 0) {
+  const least = Math.max(4, even(2 / per)), body = n - TITLE - BYE, room = Math.max(1, Math.floor(body / least)); let { hero, rest } = choose(clips);
+  if (rest.length > room - 1) { const keep = new Set([...rest].sort((a, b) => worthOf(b) - worthOf(a)).slice(0, room - 1)); rest = rest.filter(c => keep.has(c)); } // a short film shows fewer clips, not shorter glimpses
+  let list = [...rest], w = list.map((c, i) => wish(c, per, false, !i || i === list.length - 1)), hw = wish(hero, per, true);
+  while (list.length && list.length + 1 < room && sum(w) + hw < body * .8) { const c = rest[list.length % rest.length]; list.push(c); w.push(wish(c, per)); } // few clips in a long film: show other parts of them
+  // the big moment starts on the bar nearest the drop, or a little past half way
+  const goal = cue || n * .5; let k = 0, best = 1e9; for (let i = Math.min(1, list.length), at = TITLE + sum(w.slice(0, i)); i <= Math.max(1, list.length - 1) && i <= list.length; at += w[i] || 0, i++) { const d = Math.abs(at - goal) + (cue && at > cue ? 100 : 0); if (d < best) { best = d; k = i; } }
+  list.splice(k, 0, hero); w.splice(k, 0, hw);
+  // share out the beats so that they add up, two at a time, and the big moment starts a bar
+  const all = sum(w), f = body / all, len = w.map(x => Math.max(Math.min(least, body), 2 * Math.floor(x * f / 2))); let left = body - sum(len), i = 0; const by = [...w.keys()].sort((a, b) => (w[b] * f - len[b]) - (w[a] * f - len[a]));
+  while (left > 0) { len[by[i++ % by.length]] += 2; left -= 2; } while (left < 0) { const m = len.indexOf(Math.max(...len)); len[m] -= 2; left += 2; }
+  if (k && sum(len.slice(0, k)) % 4) { const m = len.indexOf(Math.max(...len.slice(0, k))); if (len[m] > 2) { len[m] -= 2; len[k] += 2; } else { len[m] += 2; len[k] -= 2; } }
+  let at = TITLE; const shots = list.map((clip, j) => { const s = { clip, from: at, to: at += len[j], hero: j === k }; return s; }); return { shots, land: shots[k].from, hero, end: n - BYE, left: clips.length - new Set(list).size };
 }
 
 export const tripfilm = {
   id: 'tripfilm', film: true, name: 'Trip Film', use: 'Trips, road trips, weekends away', song: 'midnightturn',
-  cover: () => 1.6, land: n => Math.max(4, Math.min(32, n - 8, 4 * Math.round(n * .55 / 4))),
-  about: 'Ten or twelve clips become a short film: the place name opens up, the days fly by, and the best shot plays in slow motion on the drop.', quiet: { line: '' },
+  cover: () => 1.6, natural, cast,
+  about: 'Your clips become one film: the place name opens up, the best part of each clip plays out in full, and the best shot goes into slow motion on the drop.', quiet: { line: '' },
   demo: ['sea', 'ridge', 'dunes', 'balloons', 'drive', 'cup', 'dusk'], accents: ['#0b6b4b', '#1552a8', '#f6b912', '#c8371f'], fonts: ['Barlow Condensed'],
   fields: [['title', 'Where was it?', 'COAST ROAD'], ['line', 'Small line', 'Five days, no plan'], ['end', 'Closing words', 'TAKE ME BACK']],
   caption(K, ph, i, u, A) { // spoken words, set on a road sign
@@ -62,41 +79,34 @@ export const tripfilm = {
     rows.forEach((r, j) => { let px = -wide(r) / 2; for (const q of r) { c.globalAlpha = q <= i ? 1 : .3; c.fillText(ph[q].w, px, (j - (rows.length - 1) / 2) * 122 + 6); px += ws[q] + sp; } });
   },
   build(P) {
-    const { n, F, accent: A } = P, { land, end, lens, after, hero, rest } = cast(P.clips, n), S = .4; let i = 0; const next = () => rest[i++ % rest.length];
+    const { n, F, accent: A } = P, { shots, land, end } = cast(P.clips, n, P.per, P.cue), S = .9; // S: beats a change of shot takes
     const title = F.title.toUpperCase(), bye = F.end.toUpperCase(), bar = () => H * (tall() ? .085 : wide() ? .1 : .06), grade = K => { K.fill('#ff9a4a', .16, 'soft-light'); K.fill('#0a2a4a', .12, 'lighten'); };
     const bars = (K, a) => { if (a > 0) { K.fill('#000', 1, 'source-over', 0, 0, W, bar() * a); K.fill('#000', 1, 'source-over', 0, H - bar() * a, W, bar() * a); } };
     // sideways, up or into the next shot, going the way the camera was already moving
-    let turn = 0; const way = (a, b) => { const p = a.clip.kind === 'video' ? panAt(a.clip, a.in + (a.t1 - a.t0) * a.speed) : [0, 0], v = Math.abs(p[0]) > Math.abs(p[1]); turn++; return Math.hypot(...p) > .012 ? { kind: v ? 'side' : 'up', d: Math.sign(v ? p[0] : p[1]) || 1 } : { kind: ['side', 'in', 'up'][turn % 3], d: turn % 2 ? -1 : 1 }; };
+    let turn = 0; const way = (a, b) => { const p = a.clip.kind === 'video' ? panAt(a.clip, a.in + (a.t1 - a.t0) * a.speed) : [0, 0], v = Math.abs(p[0]) > Math.abs(p[1]); turn++; return Math.hypot(...p) > .012 ? { kind: v ? 'side' : 'up', d: Math.sign(v ? p[0] : p[1]) || 1 } : { kind: ['side', 'strips', 'in', 'up'][turn % 4], d: turn % 2 ? -1 : 1 }; };
     const smear = (K, px) => { if (px < 2) return; const s = K.copy(), k = K.cv.width / W; K.raw(c => { for (let j = 1; j <= 6; j++) { c.globalAlpha = 1 / (j + 1); c.drawImage(s, 0, (j / 6 - .5) * px * k); } }); };
     const go = (K, a, b, q, { kind, d }, z) => { // a leaves and b arrives in the first S beats
       const e = inout(q / S), v = Math.sin(Math.PI * clamp(q / S)), c = K.c; if (e >= 1) { K.img(b, 0, 0, W, H, { z }); return grade(K); }
       if (kind === 'in') { K.img(a, 0, 0, W, H, { z: 1.1 + 1.5 * e * e }); K.img(b, 0, 0, W, H, { z: z + .5 * (1 - e), a: clamp((e - .35) * 3) }); grade(K); return K.rush(.5 * v); }
+      if (kind === 'strips') { // the next shot slides in as three strips that meet
+        K.img(a, 0, 0, W, H, { z: 1.1 }); for (let j = 0; j < 3; j++) { const u = out((q / S - j * .16) / .68, 4), x = Math.round(W * j / 3); c.save(); c.translate(0, (j % 2 ? 1 : -1) * d * H * (1 - u)); c.beginPath(); c.rect(x, 0, Math.ceil(W / 3) + 1, H); c.clip(); K.img(b, 0, 0, W, H, { z }); c.restore(); } return grade(K);
+      }
       const x = kind === 'side' ? W : 0, y = kind === 'up' ? H : 0; c.save(); c.translate(x * d * e, y * d * e); K.img(a, 0, 0, W, H, { z: 1.1 }); c.restore(); c.save(); c.translate(x * d * (e - 1), y * d * (e - 1)); K.img(b, 0, 0, W, H, { z }); c.restore(); grade(K); kind === 'side' ? K.streak(W * .3 * v, 8) : smear(K, H * .22 * v);
     };
 
-    // 1. The place name, then through it into the first shot
-    let last = P.shot(0, 4 + S, .75, next()); const first = last, shown = [];
-    P.scene(0, 4, (K, q) => { K.img(first, 0, 0, W, H, { z: 1.22 - .03 * q }); grade(K); if (title) K.fill('#fff', .2 * clamp((3.4 - q) * 2), 'soft-light'), K.fill('#fff', .14 * clamp((3.4 - q) * 2)); bars(K, 1); sign(K, title || ' ', F.line, A, { open: title ? clamp((q - 2) / 1.9) ** 1.7 : 1, glass: clamp((q - 1) * 1.4), reveal: j => out((q + .35 - j * .3) * 2.2), smallA: clamp((q - .5) * 3) * (1 - clamp((q - 2.3) * 2)) }); K.grain(.12); });
-    // 2. The days go by, faster and faster
-    let b = 4; for (const len of lens) {
-      const clip = next(), a = last, s = P.shot(b, b + len + (len > .5 ? S : 0), len > 1 ? 1 : 1.1, clip), w = way(a, s), hard = len <= .5 || a.t1 - a.t0 < .01 || a.hard; s.hard = len <= .5; shown.push([b, clip]); last = s;
-      P.scene(b, b + len, (K, q) => { if (hard) { K.img(s, 0, 0, W, H, { z: 1.3 - .16 * out(q * 3) }); grade(K); K.fill('#fff', .3 * Math.exp(-q * 12)); } else go(K, a, s, q, w, 1.12 - .02 * q); bars(K, 1); K.grain(.12); }); b += len;
-    }
-    // day signs, when every clip says when it was filmed
-    if (rest.every(c => c.taken)) { const zero = Math.min(...P.clips.filter(c => c.taken).map(c => dayOf(c.taken))), marks = []; let day = -1; shown.forEach(([at, c], j) => { const d = dayOf(c.taken) - zero + 1; if (d > day && d < 100) { let k = j; while (shown[k + 1] && dayOf(shown[k + 1][1].taken) - zero + 1 === d) k++; marks.push([at, d, shown[k + 1]?.[0] ?? land]); day = d; } }); if (marks.length > 1) marks.forEach(([at, d, until]) => { const len = Math.min(3, until - at); if (len >= .5) P.scene(at, at + len, (K, q) => plate(K, `DAY ${d}`, A, q, len)); }); }
-    // 3. The drop: the frame opens and the best shot plays slowly
-    const h = P.shot(land, land + 4 + S, .5, hero); last = h;
-    P.scene(land, land + 4, (K, q) => { const e = out(q * .8, 4); K.img(h, 0, 0, W, H, { z: 1.06 + .5 * (1 - e) + .02 * q }); grade(K); K.leak(.3 * Math.exp(-q * .5)); K.rush(.45 * Math.exp(-q * 5)); K.fill('#fff', .85 * Math.exp(-q * 5)); bars(K, 1 - out(q * 1.6)); K.grain(.1); });
-    // 4. Everything else, wide open
-    const lanes = b => {
-      const L = [next(), next(), next()].map((c, j) => P.shot(b + j * .5, b + 4 + S, .8, c)), a = last, mid = L[1], flat = tall() || !wide(); last = mid; a.t1 = P.at(b + 1.8); // stays behind the strips until they have covered it
-      P.scene(b, b + 4, (K, q) => { const c = K.c, grow = wide() ? 0 : inout((q - 2.6) / .9), gap = 14 * (1 - grow); K.img(a, 0, 0, W, H, { z: 1.08 }); grade(K);
-        [0, 2, 1].forEach(j => { const e = out((q - j * .5) * 1.7, 4); if (q < j * .5) return; const w = W / 3, side = j - 1, x = j === 1 ? w * (1 - grow) : j * w + side * w * grow * 1.1, ww = j === 1 ? w + 2 * w * grow : w, off = (j % 2 ? 1 : -1) * H * (1 - e); c.save(); c.translate(0, off); K.fill('#fff', 1 - (j === 1 ? clamp(grow * 1.2 - .2) : 0), 'source-over', x, 0, ww, H); K.img(L[j], x + gap / 2, 0, ww - gap, H, { z: flat ? 1.06 : 1.1, full: true }); c.restore(); }); grade(K); K.grain(.1); });
+    // One shot per clip, long enough to watch. The first also plays inside the title and the last behind the closing words.
+    const many = shots.length, S0 = shots.map((s, j) => { const a = j ? s.from : 0, z = j === many - 1 ? n : s.to + S, v = s.hero ? .5 : 1, d = s.clip.dur; return P.shot(a, z, isFinite(d) ? Math.min(v, Math.max(v * .6, (d - .1) / (P.at(z) - P.at(a)))) : v, s.clip); }); S0.forEach(s => { s.hold = true; });
+    const zoom = (j, q, len) => { const k = clamp(q / len); return S0[j].clip.kind === 'image' ? 1.08 : j % 2 ? 1.04 + .08 * k : 1.12 - .08 * k; }; // a slow drift in or out
+    const film = (K, q) => { // every shot draws through here, q in beats from the start
+      const j = shots.findLastIndex((s, i) => !i || q >= s.from), s = shots[j], u = q - (j ? s.from : 0), len = (j === many - 1 ? n : s.to) - (j ? s.from : 0), z = zoom(j, u, len);
+      if (!j) { K.img(S0[0], 0, 0, W, H, { z }); grade(K); } else if (s.hero) { const e = out(u * .8, 4); K.img(S0[j], 0, 0, W, H, { z: z + .45 * (1 - e) }); grade(K); K.leak(.3 * Math.exp(-u * .5)); K.rush(.45 * Math.exp(-u * 5)); K.fill('#fff', .85 * Math.exp(-u * 5)); } else go(K, S0[j - 1], S0[j], u, ways[j], z);
+      bars(K, q < land ? 1 : 1 - out((q - land) * 1.6));
     };
-    const cuts = b => { for (const len of [2, 1, 1]) { const a = last, s = P.shot(b, b + len + S, len > 1 ? .8 : 1, next()), w = way(a, s); last = s; P.scene(b, b + len, (K, q) => { go(K, a, s, q, w, 1.12 - .02 * q); K.grain(.1); }); b += len; } };
-    after.forEach((k, j) => (k === 'lanes' ? lanes : cuts)(land + 4 + j * 4));
-    // 5. The last clip, seen through the closing words
-    const z = P.shot(end, n, .6, rest.at(-1)), a = last, w = { kind: 'in', d: 1 };
-    P.scene(end, n, (K, q) => { go(K, a, z, q, w, 1.1 + .02 * q); if (bye) K.fill('#fff', .16 * clamp(q - .5)), sign(K, bye, title, A, { open: (1 - clamp((q - .4) / 1.5)) ** 1.7, glass: 1 - clamp((q - 2.2) * 2), smallA: clamp((q - 2) * 2.5) }); K.grain(.1); });
+    const ways = shots.map((s, j) => j && way(S0[j - 1], S0[j]));
+    P.scene(0, TITLE, (K, q) => { film(K, q); if (title) K.fill('#fff', .2 * clamp((3.4 - q) * 2), 'soft-light'), K.fill('#fff', .14 * clamp((3.4 - q) * 2)); sign(K, title || ' ', F.line, A, { open: title ? clamp((q - 2) / 1.9) ** 1.7 : 1, glass: clamp((q - 1) * 1.4), reveal: j => out((q + .35 - j * .3) * 2.2), smallA: clamp((q - .5) * 3) * (1 - clamp((q - 2.3) * 2)) }); K.grain(.12); });
+    P.scene(TITLE, end, (K, q) => { film(K, q + TITLE); K.grain(.1); });
+    // day signs, when every clip says when it was filmed
+    if (shots.every(s => s.clip.taken)) { const zero = Math.min(...P.clips.filter(c => c.taken).map(c => dayOf(c.taken))), marks = []; let day = -1; for (const s of shots) { const d = dayOf(s.clip.taken) - zero + 1; if (!s.hero && d > day && d < 100) { marks.push([s.from, d]); day = d; } } if (marks.length > 1) for (const [at, d] of marks) P.scene(at, at + 4, (K, q) => plate(K, `DAY ${d}`, A, q - .3, 3.7)); }
+    P.scene(end, n, (K, q) => { film(K, q + end); if (bye) K.fill('#fff', .16 * clamp(q - .5)), sign(K, bye, title, A, { open: (1 - clamp((q - .4) / 1.5)) ** 1.7, glass: 1 - clamp((q - 2.2) * 2), smallA: clamp((q - 2) * 2.5) }); K.grain(.1); });
   }
 };

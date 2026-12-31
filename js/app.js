@@ -1,4 +1,4 @@
-import { analyse, grid, makeGrid, bestStart, findDrop, demoSong } from './audio.js';
+import { analyse, grid, makeGrid, bestStart, findDrop, lengthen, demoSong } from './audio.js';
 import { Kit, Live, build, mix, exportVideo, withoutSong, shapes } from './render.js';
 import { templates } from './templates.js';
 import { demoClips } from './demo.js';
@@ -10,15 +10,15 @@ import { scanVideo, readStills, probe, scanPhoto, photoDate, byDate } from './sc
 
 const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PLAY = 'M7 4v16l13-8z', PAUSE = 'M6 4h4v16H6zM14 4h4v16h-4z';
-const st = { tpl: templates[0], shape: 'tall', clips: [], song: null, buffer: null, start: 0, len: 15, songId: null, own: false, voiceId: null, voice: null, script: '', nudge: 0, text: {}, accent: {} };
+const st = { tpl: templates[0], shape: 'tall', clips: [], song: null, buffer: null, start: 0, len: 15, full: true, songId: null, own: false, voiceId: null, voice: null, script: '', nudge: 0, text: {}, accent: {} };
 for (const t of templates) { st.text[t.id] = Object.fromEntries(t.fields.map(([k, , v]) => [k, v])); st.accent[t.id] = t.accents[0]; }
 try { // words and colours are remembered in this browser; files are not
   const s = JSON.parse(localStorage.getItem('beatfold') || '{}');
   for (const t of templates) { for (const [k] of t.fields) if (typeof s.text?.[t.id]?.[k] === 'string') st.text[t.id][k] = s.text[t.id][k]; if (t.accents.includes(s.accent?.[t.id])) st.accent[t.id] = s.accent[t.id]; }
   if (typeof s.script === 'string') st.script = s.script.slice(0, 900);
-  st.tpl = templates.find(t => t.id === s.tpl) || st.tpl; if ([10, 15, 30].includes(s.len)) st.len = s.len; if (Object.hasOwn(shapes, s.shape || '')) st.shape = s.shape;
+  st.tpl = templates.find(t => t.id === s.tpl) || st.tpl; if ([10, 15, 30].includes(s.len)) st.len = s.len; if (typeof s.full === 'boolean') st.full = s.full; if (Object.hasOwn(shapes, s.shape || '')) st.shape = s.shape;
 } catch { }
-const remember = () => { try { localStorage.setItem('beatfold', JSON.stringify({ tpl: st.tpl.id, shape: st.shape, len: st.len, text: st.text, accent: st.accent, script: st.script })); } catch { } };
+const remember = () => { try { localStorage.setItem('beatfold', JSON.stringify({ tpl: st.tpl.id, shape: st.shape, len: st.len, full: st.full, text: st.text, accent: st.accent, script: st.script })); } catch { } };
 const say = m => { $('msg').hidden = !m; $('msg').textContent = m || ''; };
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -124,12 +124,14 @@ $('wait').addEventListener('cancel', e => { e.preventDefault(); onCancel?.(); })
 $('cancel').onclick = () => onCancel?.();
 
 // ---------- project ----------
-const want = () => st.voice ? Math.max(st.len, st.voice.duration + 10 * 60 / st.song.bpm) : st.len; // room for the voice between the opening and the end card
+const beat = () => { const p = 60 / st.song.bpm; return p < .36 ? 2 * p : p; }, asked = () => st.tpl.film && st.full ? st.tpl.natural(clipsNow(), beat()) * beat() : st.len; // Trip Film is as long as its clips need
+const want = () => st.voice ? Math.max(asked(), st.voice.duration + 10 * 60 / st.song.bpm) : asked(); // room for the voice between the opening and the end card
 const clipsNow = () => st.clips.length ? st.clips : demoClips(st.tpl.demo);
 function rebuild(rewind) {
   if (!st.song) return; const was = playing, at = now(); pause(); live.drop();
-  if (st.auto) st.start = onDrop() ?? st.start;
-  pr = build(st.tpl, clipsNow(), grid(st.song, st.start, want()), st.text[st.tpl.id], st.accent[st.tpl.id], st.voice && voiceNow(), shapes[st.shape]); st.start = pr.grid.t0; hint();
+  st.buffer = st.base.buffer; st.song = st.base.song; if (st.auto) st.start = onDrop() ?? st.start;
+  if (st.tpl.film) { const need = (st.auto ? st.start : Math.min(st.start, st.song.dur)) + want() + 1; if (need > st.song.dur) { const k = Math.ceil(need / 10) * 10; if (st.base.long?.k !== k) st.base.long = { k, ...lengthen(st.base.buffer, st.base.song, k) }; st.buffer = st.base.long.buffer; st.song = st.base.long.song; } }
+  pr = build(st.tpl, clipsNow(), grid(st.song, st.start, want()), st.text[st.tpl.id], st.accent[st.tpl.id], st.voice && voiceNow(), shapes[st.shape], st.auto ? cue() : 0); st.start = pr.grid.t0; hint(); info();
   pos = rewind ? 0 : Math.min(at, pr.grid.dur); $('seek').value = pos / pr.grid.dur * 1000; if (was) play(pos); wave(); remember();
 }
 // ---------- shape ----------
@@ -166,7 +168,7 @@ function fields() {
 // ---------- clips ----------
 function hint() {
   const n = st.clips.length, room = pr?.shown ?? n, film = !!st.tpl.film; $('placebox').hidden = !film || !n; if (document.activeElement !== $('place')) $('place').value = st.text[st.tpl.id].title ?? ''; $('clipsall').hidden = n < 2; steps();
-  $('cliphint').textContent = !n ? 'These are sample clips. They disappear when you add your own.'  : film ? `${n} added${st.sorted ? ', in the order they were filmed' : ''}. ${room < n ? `The best ${room} are used at this length. ` : ''}The best part of each is picked for you. Press ★ on the one for the slow-motion moment${st.clips.some(c => c.kind === 'video') ? ', or ↻ to use another part of a clip' : ''}.` : room < n ? `${n} added. ${st.tpl.name} has room for about the first ${room} at this length. Pick a longer length, or a template that fits them all: ${templates.filter(t => t.many).map(t => t.name).join(', ')}.` : `${n} added. ${st.tpl.tip || 'They play in this order.'}`;
+  $('cliphint').textContent = !n ? 'These are sample clips. They disappear when you add your own.'  : film ? `${n} added${st.sorted ? ', in the order they were filmed' : ''}. ${room < n ? st.full ? `${n - room} left out, with almost nothing to see. ` : `The best ${room} are used at this length. Choose Full under Song to use them all. ` : ''}The main part of each is picked for you${pr ? `, and the film is ${mmss(Math.round(pr.grid.dur))} long` : ''}. Press ★ on the one for the slow-motion moment${st.clips.some(c => c.kind === 'video') ? ', or ↻ to use another part of a clip' : ''}.` : room < n ? `${n} added. ${st.tpl.name} has room for about the first ${room} at this length. Pick a longer length, or a template that fits them all: ${templates.filter(t => t.many).map(t => t.name).join(', ')}.` : `${n} added. ${st.tpl.tip || 'They play in this order.'}`;
 }
 $('clearclips').onclick = () => { if (busy || reading) return; for (const c of st.clips) if (c.url) URL.revokeObjectURL(c.url); st.clips = []; st.moved = st.sorted = false; clipSay(); clipList(); rebuild(); };
 function clipList() {
@@ -277,15 +279,19 @@ async function useVoice(id, start = true) {
   if (st.voiceId !== id && id) { picks(); return; } st.voice = v; picks(); if (start && st.song) { rebuild(true); info(); if (v) play(Math.max(0, pr.voice.at - .4)); }
 }
 function picks() {
+  $('fulllen').hidden = !st.tpl.film; for (const r of document.querySelectorAll('[name=len]')) r.checked = +r.value === (st.tpl.film && st.full ? 0 : st.len);
   fields(); steps(); $('mine').hidden = st.voiceId !== 'own'; $('nudgebox').hidden = !own.buffer;
   const card = (on, name, sub, fn) => { const b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('span'); t.textContent = name; s.textContent = sub; b.append(t, s); b.setAttribute('aria-pressed', on); b.onclick = fn; return b; }, first = (a, b) => (b.for === st.tpl.id) - (a.for === st.tpl.id);
   $('songs').replaceChildren(...songs.map(s => card(!st.own && s.id === st.songId, s.name, s.mood, async () => { if (busy) return; await cover('Loading the song', () => useBuiltIn(s.id), { after: 200 }); if (!playing) play(0); })));
   $('voices').replaceChildren(card(!st.voiceId, 'No voice', 'Song only', () => useVoice(null)), card(st.voiceId === 'own', 'Your own voice', own.buffer ? `${own.buffer.duration.toFixed(1)} s, your captions` : 'Record it, edit the captions', () => useVoice('own')), ...[...voices].sort(first).map(v => card(v.id === st.voiceId, v.name, v.by, () => cover('Loading the voice-over', () => useVoice(v.id), { after: 200 }))));
 }
 // Until someone drags the song, its drop stays on the template's big moment.
-const onDrop = () => { const s = !st.own && songs.find(x => x.id === st.songId); if (!st.tpl.land) return null; const g = grid(st.song, 0, want()), lead = g.beats[st.tpl.land(g.n)], drop = s?.drop ?? (st.tpl.film ? findDrop(st.song, lead, g.dur - lead) : null); return drop === null ? null : Math.max(0, drop - lead); };
+const onDrop = () => { const s = !st.own && songs.find(x => x.id === st.songId); if (st.tpl.film) { const d = dropOf(); if (d === null) return 0; const p = beat(), n = Math.max(12, Math.round(want() / p / 4) * 4); return Math.max(0, d - st.tpl.cast(clipsNow(), n, p, cue()).land * p); } if (!st.tpl.land || !s?.drop) return null; const g = grid(st.song, 0, want()); return Math.max(0, s.drop - g.beats[st.tpl.land(g.n)]); };
+// Where the song lifts, and how many beats of it can play before that.
+const dropOf = () => { const b = st.base; if (b.drop === undefined) b.drop = (!st.own && songs.find(x => x.id === st.songId)?.drop) || findDrop(b.song, 6, 6); return b.drop; };
+const cue = () => { if (!st.tpl.film) return 0; const d = dropOf(); return d === null ? 0 : 4 * Math.floor((d - st.base.song.beats[st.base.song.bar]) / beat() / 4 + .02); };
 const best = () => { st.auto = true; return onDrop() ?? bestStart(st.song, want()); };
-async function useSong(buffer, name) { const s = await analyse(buffer); pause(); st.buffer = buffer; st.song = s; $('songname').textContent = name; st.start = best(); rebuild(true); info(); }
+async function useSong(buffer, name) { const s = await analyse(buffer); pause(); st.buffer = buffer; st.song = s; st.base = { buffer, song: s }; $('songname').textContent = name; st.start = best(); rebuild(true); info(); }
 function info() { const s = st.song; $('songinfo').textContent = `${Math.round(s.bpm)} beats a minute, using ${mmss(st.start)} to ${mmss(st.start + pr.grid.dur)}`; }
 // ---------- your own voice ----------
 // The captions for the recording, retimed whenever the words or the timing slider change.
@@ -328,7 +334,7 @@ async function readSong(file) {
 $('music').onclick = e => { e.target.value = ''; };
 $('music').onchange = e => { if (e.target.files[0]) loadSong(e.target.files[0]); };
 $('best').onclick = () => { if (st.song && !busy) { st.start = best(); rebuild(true); info(); } };
-for (const r of document.querySelectorAll('[name=len]')) { r.checked = +r.value === st.len; r.onchange = () => { st.len = +r.value; rebuild(); if (st.song) info(); }; }
+for (const r of document.querySelectorAll('[name=len]')) r.onchange = () => { if (st.tpl.film) st.full = !+r.value; if (+r.value) st.len = +r.value; if (st.tpl.film && st.auto === false) st.auto = true; rebuild(); if (st.song) info(); };
 function wave() {
   const s = st.song, cv = $('wavec'), w = cv.clientWidth, h = cv.clientHeight; if (!s || !w) return; const k = devicePixelRatio || 1; cv.width = w * k; cv.height = h * k; const c = cv.getContext('2d'); c.scale(k, k);
   const a = st.start / s.dur * w, z = (st.start + pr.grid.dur) / s.dur * w; c.fillStyle = '#ff6a2b'; c.beginPath(); c.roundRect(a, 0, z - a, h, 8); c.fill();

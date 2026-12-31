@@ -50,6 +50,11 @@ export function bestIn(clip, need, used = [], skip = 0) {
   for (let i = 0; i <= N; i++) { const a = room * i / N, b = a + need; let v = worth(curve, a, b, 'q') + .015; if (a < .25 || b > clip.dur - .3) v *= .85; for (const [x, z] of used) v *= 1 - .8 * clamp((Math.min(b, z) - Math.max(a, x)) / need); tries.push([v, a]); }
   let pick; for (let k = 0; k <= skip && tries.length; k++) { pick = tries.reduce((m, x) => x[0] > m[0] * 1.001 ? x : m); if (k < skip) { const far = tries.filter(x => Math.abs(x[1] - pick[1]) > Math.max(.5, need * .7)); if (!far.length) break; tries.splice(0, tries.length, ...far); } } return pick[1];
 }
+/** How many seconds of a clip are worth watching in one go: the longest stretch that stays close to its best, up to `hi`. */
+export function mainPart(clip, lo = 3.5, hi = 6) {
+  const top = Math.min(hi, clip.dur - .15), c = clip.scan?.curve; if (!c || top <= lo) return Math.max(.5, Math.min(top, 5.5));
+  const at = n => { const a = bestIn(clip, n); return worth(c, a, a + n, 'q'); }, goal = at(2) * .72; for (let n = top; n > lo; n -= .5) if (at(n) >= goal) return n; return lo;
+}
 export const panAt = (clip, t) => { const c = clip.scan?.curve; return c ? c.reduce((m, p) => Math.abs(p.t - t) < Math.abs(m.t - t) ? p : m).pan : [0, 0]; };
 
 const sane = d => d && d.getFullYear() > 1999 && d < Date.now() + 864e5 ? +d : null;

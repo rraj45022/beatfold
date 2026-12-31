@@ -150,6 +150,16 @@ export function makeGrid(b, t0 = 0) {
     pos(t) { let i = 0; while (i < n - 1 && t >= b[i + 1]) i++; return i + (t - b[i]) / (b[i + 1] - b[i]); }
   };
 }
+// The same song made longer: its last full stretch repeats, joined on a bar.
+export function lengthen(buffer, song, seconds) {
+  const { beats, bar, energy: E } = song, sr = buffer.sampleRate; if (seconds <= song.dur || beats.length < 24) return { buffer, song };
+  const mid = [...E].sort((a, b) => a - b)[E.length >> 1]; let b = beats.length - 1; while (b > 20 && ((b - bar) % 4 || E[b - 1] < mid * .7 || E[b - 4] < mid * .7 || beats[b] > song.dur - .1)) b--; // before any fade-out
+  let size = 4; for (const x of [8, 16, 32]) if (b - x >= Math.max(4, b * .3)) size = x; const a = b - size, ta = beats[a], tb = beats[b], turn = tb - ta, reps = Math.ceil((seconds - tb) / turn), X = Math.round(.015 * sr);
+  const A = Math.round(ta * sr), B = Math.round(tb * sr), T = B - A, out = new AudioBuffer({ numberOfChannels: buffer.numberOfChannels, length: B + reps * T, sampleRate: sr });
+  for (let c = 0; c < buffer.numberOfChannels; c++) { const x = buffer.getChannelData(c), y = out.getChannelData(c); y.set(x.subarray(0, B)); for (let r = 0; r < reps; r++) { const at = B + r * T; for (let i = 0; i < X; i++) { const k = (i + 1) / X; y[at - X + i] = y[at - X + i] * (1 - k) + x[A - X + i] * k; } y.set(x.subarray(A, B), at); } }
+  const more = beats.slice(0, b), en = [...E].slice(0, b); for (let r = 0; r < reps; r++) for (let i = a; i < b; i++) { more.push(beats[i] + (r + 1) * turn); en.push(E[i]); }
+  const dur = out.duration, peaks = Float32Array.from({ length: 600 }, (_, i) => { let t = i / 600 * dur; if (t >= tb) t = ta + (t - tb) % turn; return song.peaks[Math.min(599, Math.floor(t / song.dur * 600))]; }); return { buffer: out, song: { ...song, beats: more, energy: en, peaks, dur } };
+}
 // The bar where the song lifts the most, with `lead` seconds before it and `tail` after. Null if it never does.
 export function findDrop(song, lead, tail) {
   const { beats, bar, energy: E } = song; let at = null, top = 0; const mean = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += E[i]; return s / (b - a); };

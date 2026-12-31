@@ -9,7 +9,7 @@ Run it: `python3 -m http.server 8000` in this folder, then open http://localhost
 - `js/templates.js` the templates. Each is one object: words, colours, `build()` for scenes and `caption()` for spoken words
 - `js/memories.js` the templates that move many pictures at once: Year Roll, Fly Through, Every Moment
 - `js/compare.js` the two samples at the top of the page, remix and animate
-- `js/film.js` Trip Film: chooses which clip goes where, then draws the film
+- `js/film.js` Trip Film: gives every clip its main part (about 4 to 6 seconds), works out how long the film should be, then draws it
 - `js/scan.js` looks through each clip for light, sharpness, shake, movement and colour, finds its best parts, and reads the filming date
 - `js/library.js` built-in songs and voice-overs with word times
 - `js/align.js` times typed words to a recorded voice, in the browser, with no speech recognition

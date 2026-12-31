@@ -158,12 +158,12 @@ export function mix(ctx, dest, { song, voice, project }, when, from = 0) {
   if (v && from < z) { const n = ctx.createBufferSource(), h = ctx.createGain(); n.buffer = voice; h.gain.value = 1.3; n.connect(h).connect(dest); n.start(at(Math.max(a, from)), Math.max(0, from - a)); nodes.push(n); } return nodes;
 }
 
-export function build(tpl, clips, grid, text, accent, voice, size = shapes.tall) {
+export function build(tpl, clips, grid, text, accent, voice, size = shapes.tall, cue = 0) {
   stage(size);
   if (voice) text = { ...text, ...tpl.quiet }; // the template's own running text makes room for the captions
   let shots = [], scenes = [], used = new Map(), n = 0, slot = Infinity, slots = [];
   const P = {
-    n: grid.n, at: x => grid.at(x), F: text, accent, clips, get pics() { return stills(clips); },
+    n: grid.n, at: x => grid.at(x), per: grid.dur / grid.n, cue, F: text, accent, clips, get pics() { return stills(clips); },
     shot(from, to, speed = 1, clip) { // clip: a chosen one, or the next in line
       if (clip) return P.one(from, to, speed, clip);
       slots.push(to >= grid.n ? 0 : to - Math.max(0, from)); const m = to >= grid.n ? 1 : Math.max(1, Math.floor((to - Math.max(0, from)) / slot + .01)); if (m === 1) return P.one(from, to, speed);
@@ -183,7 +183,7 @@ export function build(tpl, clips, grid, text, accent, voice, size = shapes.tall)
   }
   return { tpl, grid, size, shown: tpl.many ? clips.length : new Set(shots.map(s => s.clip)).size, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), land: tpl.land && voice.land, at: Math.max(.1, Math.min(voice.land && tpl.land ? grid.beats[tpl.land(grid.n)] - voice.land : grid.at(4), grid.dur - voice.dur - .3)) } };
 }
-const srcTime = (s, t) => { const x = s.in + Math.max(0, t - s.t0) * s.speed, d = s.clip.dur; return isFinite(d) && d > 0 ? x % d : x; };
+const srcTime = (s, t) => { const x = s.in + Math.max(0, t - s.t0) * s.speed, d = s.clip.dur; if (s.hold && isFinite(d)) return Math.min(x, Math.max(0, d - .06)); return isFinite(d) && d > 0 ? x % d : x; };
 
 // ---- frame sources: live preview ----
 const few = matchMedia('(pointer: coarse)').matches; // phones can only decode a few videos at once
@@ -246,7 +246,7 @@ export class Exact extends Live {
       let o = this.open.get(s);
       if (!o) {
         const tr = await this.track(s.clip), { fps } = this; let i = Math.round(t * fps);
-        if (tr) { if (few) await this.room(3); o = { from: j => tr.sink.canvasesAtTimestamps((function* () { for (; ; j++) yield tr.first + srcTime(s, j / fps); })()) }; o.it = o.from(i); }
+        if (tr) { if (few) await this.room(3); o = { from: j => tr.sink.canvasesAtTimestamps((function* () { for (let was = -1; j / fps <= s.t1 + .1; j++) { const x = srcTime(s, j / fps); if (x === was) return; was = x; yield tr.first + x; } })()) }; o.it = o.from(i); }
         else { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.clip.url; await new Promise((r, j) => { v.onloadeddata = r; v.onerror = () => j(new Error(`${s.clip.name} could not be read`)); }); o = { v }; }
         this.open.set(s, o);
       }
@@ -280,7 +280,7 @@ export async function withoutSong(blob, { project, voice, acodec }) {
 export async function exportVideo({ project, song, voice, fps = 30, onProgress, signal }) {
   const mb = await import('../vendor/mediabunny.js');
   if (!('VideoEncoder' in window)) throw new Error('This browser cannot make video files. Use a current version of Chrome, Edge or Safari.');
-  const [w, h] = project.size, q = { width: w, height: h, bitrate: 10e6 }, vcodec = await mb.getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], q);
+  const [w, h] = project.size, q = { width: w, height: h, bitrate: project.grid.dur > 60 ? 8e6 : 10e6 }, vcodec = await mb.getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], q);
   if (!vcodec) throw new Error('This device has no video encoder the browser can use. Try Chrome on a computer.');
   const aq = { numberOfChannels: 2, sampleRate: 48000, bitrate: 192e3 };
   let extra = false; if (!await mb.canEncodeAudio('aac', aq)) try { extra = true; (await import('../vendor/aac-encoder.js')).registerAacEncoder(); } catch { }
