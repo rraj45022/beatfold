@@ -89,7 +89,7 @@ export const tripfilm = {
     P.scene(land, land + 4, (K, q) => { const e = out(q * .8, 4); K.img(h, 0, 0, W, H, { z: 1.06 + .5 * (1 - e) + .02 * q }); grade(K); K.leak(.3 * Math.exp(-q * .5)); K.rush(.45 * Math.exp(-q * 5)); K.fill('#fff', .85 * Math.exp(-q * 5)); bars(K, 1 - out(q * 1.6)); K.grain(.1); });
     // 4. Everything else, wide open
     const lanes = b => {
-      const L = [next(), next(), next()].map((c, j) => P.shot(b + j * .5, b + 4 + S, .8, c)), a = last, mid = L[1], flat = tall() || !wide(); last = mid;
+      const L = [next(), next(), next()].map((c, j) => P.shot(b + j * .5, b + 4 + S, .8, c)), a = last, mid = L[1], flat = tall() || !wide(); last = mid; a.t1 = P.at(b + 1.8); // stays behind the strips until they have covered it
       P.scene(b, b + 4, (K, q) => { const c = K.c, grow = wide() ? 0 : inout((q - 2.6) / .9), gap = 14 * (1 - grow); K.img(a, 0, 0, W, H, { z: 1.08 }); grade(K);
         [0, 2, 1].forEach(j => { const e = out((q - j * .5) * 1.7, 4); if (q < j * .5) return; const w = W / 3, side = j - 1, x = j === 1 ? w * (1 - grow) : j * w + side * w * grow * 1.1, ww = j === 1 ? w + 2 * w * grow : w, off = (j % 2 ? 1 : -1) * H * (1 - e); c.save(); c.translate(0, off); K.fill('#fff', 1 - (j === 1 ? clamp(grow * 1.2 - .2) : 0), 'source-over', x, 0, ww, H); K.img(L[j], x + gap / 2, 0, ww - gap, H, { z: flat ? 1.06 : 1.1, full: true }); c.restore(); }); grade(K); K.grain(.1); });
     };

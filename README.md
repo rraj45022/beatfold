@@ -19,6 +19,7 @@ Run it: `python3 -m http.server 8000` in this folder, then open http://localhost
 - `vendor/` Mediabunny (MPL-2.0) and its AAC encoder, built on FFmpeg (LGPL-2.1); heic-to (LGPL-3.0) opens iPhone photos
 - `test/align.cjs` caption timing against the six built-in recordings
 - `test/scan.cjs` checks that the scanner picks the good part of clips that are shaky at the start and dark or blurred at the end
+- `test/phone.cjs` pretends to be a phone that can only decode two or three videos at once, then adds clips and makes a video
 - `test/check.cjs` browser checks; run parts separately: `beats`, `sheets`, `export:Knockout`
 
 The tests need Playwright with Chromium. `check.cjs` also needs its own folder of sample clips and songs; its first line lists them.

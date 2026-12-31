@@ -6,7 +6,7 @@ import { themes, themeOf, words as kitWords, songsFor, findMore } from './kit.js
 import { songs, voices } from './library.js';
 import { Sample } from './compare.js';
 import { align, tidy } from './align.js';
-import { scanVideo, scanPhoto, photoDate, byDate } from './scan.js';
+import { scanVideo, readStills, probe, scanPhoto, photoDate, byDate } from './scan.js';
 
 const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PLAY = 'M7 4v16l13-8z', PAUSE = 'M6 4h4v16H6zM14 4h4v16h-4z';
@@ -213,33 +213,51 @@ async function readPhoto(file, max) {
 async function readClip(file, total) {
   const id = 'c' + uid++;
   if (await kindOf(file) === 'image') { const { view, full } = await readPhoto(file, total > 60 ? 720 : total > 25 ? 900 : 1100); return { id, kind: 'image', name: file.name, dur: Infinity, view, full, w: view.width, h: view.height, scan: scanPhoto(view), taken: await photoDate(file) }; }
-  const url = URL.createObjectURL(file), v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+  return videoTurn(async () => { // the player, then the decoder, then the player again after a rest
+    const url = URL.createObjectURL(file); let got, why;
+    for (const [rest, read] of [[0, viaPlayer], [250, readStills], [900, viaPlayer]]) { if (rest) await pause4(rest); try { got = await read(file, total > 25, url); break; } catch (e) { why ||= e; } }
+    if (!got) { URL.revokeObjectURL(url); throw Object.assign(why, { probe: await probe(file) }); }
+    if (phone) await pause4(80); const { taken, scan } = await scanVideo(file, total > 25 ? 1500 : 4000);
+    return { id, kind: 'video', name: file.name, file, url, ...got, taken, scan };
+  });
+}
+// Phones can only decode a few videos at a time and refuse the rest, so there they are read one by one.
+const phone = matchMedia('(pointer: coarse)').matches, lanes = Array.from({ length: phone ? 1 : 3 }, () => Promise.resolve()); let lane = 0;
+function videoTurn(fn) { const i = lane++ % lanes.length, r = lanes[i].then(fn); lanes[i] = r.catch(() => { }); return r; }
+async function viaPlayer(file, many, url) {
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
   try {
-    const wait = (ev, go) => new Promise((r, j) => { const k = setTimeout(() => j(new Error('timeout')), 15000); v.addEventListener(ev, () => { clearTimeout(k); r(); }, { once: true }); v.onerror = () => { clearTimeout(k); j(new Error('unreadable')); }; go?.(); });
-    await wait('loadedmetadata'); if (!v.videoWidth) throw new Error('no picture');
+    const wait = (ev, go) => new Promise((r, j) => { const k = setTimeout(() => j(new Error('timeout')), 12000); v.addEventListener(ev, () => { clearTimeout(k); r(); }, { once: true }); v.onerror = () => { clearTimeout(k); j(new Error('unreadable')); }; go?.(); });
+    await wait('loadedmetadata', () => { v.src = url; }); if (!v.videoWidth) throw new Error('no picture');
     if (!isFinite(v.duration)) await wait('durationchange', () => { v.currentTime = 1e7; }); // recordings with no stored length
-    const dur = v.duration; await wait('seeked', () => { v.currentTime = Math.min(1, dur * .3); });
-    const p = document.createElement('canvas'), k = Math.min(1, 540 / v.videoWidth); p.width = v.videoWidth * k; p.height = v.videoHeight * k; p.getContext('2d').drawImage(v, 0, 0, p.width, p.height);
-    const frames = []; if (dur > 1.5) for (const at of total > 25 ? [.08, .7] : [.08, .5, .7, .92]) { await wait('seeked', () => { v.currentTime = dur * at; }); const f = document.createElement('canvas'), z = Math.min(1, (total > 25 ? 360 : 480) / v.videoWidth); f.width = v.videoWidth * z; f.height = v.videoHeight * z; f.getContext('2d').drawImage(v, 0, 0, f.width, f.height); frames.push(f); }
-    const { taken, scan } = await scanVideo(file, total > 25 ? 1500 : 4000);
-    return { id, kind: 'video', name: file.name, frames, file, url, dur, poster: p, w: v.videoWidth, h: v.videoHeight, taken, scan };
-  } catch (e) { URL.revokeObjectURL(url); throw e; } finally { v.removeAttribute('src'); v.load(); }
+    const dur = v.duration, w = v.videoWidth, h = v.videoHeight, grab = async (t, max) => { await wait('seeked', () => { v.currentTime = t; }); const k = Math.min(1, max / w), c = document.createElement('canvas'); c.width = w * k; c.height = h * k; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return c; };
+    const poster = await grab(Math.min(1, dur * .3), 540), frames = []; if (dur > 1.5) for (const at of many ? [.08, .7] : [.08, .5, .7, .92]) frames.push(await grab(dur * at, many ? 360 : 480)); return { dur, poster, frames, w, h };
+  } finally { v.onerror = null; v.removeAttribute('src'); v.load(); }
+}
+// Says what went wrong in words that help: a format this browser lacks is not the same as a file it could not get at.
+function explain(bad) {
+  const names = k => bad.filter(b => b.kind === k).map(b => b.name).join(', '), r = [];
+  if (names('photo')) r.push(`Could not open ${names('photo')}. Save photos as JPEG or PNG and add them again.`);
+  if (names('gone')) r.push(`Could not get ${names('gone')} from your device. If it is stored online, download it first, then add it again.`);
+  if (names('format')) r.push(`This browser cannot play ${names('format')} (${[...new Set(bad.filter(b => b.kind === 'format').map(b => b.codec))].join(', ')}). Try Chrome or Safari, or save it as H.264 MP4.`);
+  if (names('busy')) r.push(`Could not open ${names('busy')} this time. Close other apps that use video, then add it again.`); return r.join(' ');
 }
 const clipSay = m => { $('clipmsg').hidden = !m; $('clipmsg').textContent = m || ''; };
 let reading = false;
 async function addFiles(list) {
   const all = [...list], bad = []; if (!all.length) return;
   if (busy || reading) return clipSay(busy ? 'Your video is being made. Add clips when it is finished.' : 'Still reading the last files. Try again in a moment.');
-  clipSay(); reading = true; let halt; const halted = new Promise(r => { halt = () => r('halt'); });
+  clipSay(); reading = true; pause(); live.drop(); // the preview gives its decoders back
+  let halt; const halted = new Promise(r => { halt = () => r('halt'); });
   try {
     await cover(all.length > 1 ? 'Adding your clips' : 'Adding your clip', async () => {
       const got = [], total = st.clips.length + all.length; let next = 0, done = 0, stop = false; const show = () => step(all.length > 1 ? `${done} of ${all.length} ready, finding the best parts` : 'Finding the best part', done / all.length); show(); halted.then(() => { stop = true; });
-      const work = async () => { while (next < all.length && !stop) { const i = next++, f = all[i]; try { const c = await readClip(f, total); if (stop) { if (c.url) URL.revokeObjectURL(c.url); return; } got[i] = c; } catch (e) { console.warn('clip not read', e); bad.push(f.name || `file ${i + 1}`); } if (!stop) { done++; show(); } } };
+      const work = async () => { while (next < all.length && !stop) { const i = next++, f = all[i]; try { const c = await readClip(f, total); if (stop) { if (c.url) URL.revokeObjectURL(c.url); return; } got[i] = c; } catch (e) { console.warn('clip not read', e); bad.push({ name: f.name || `file ${i + 1}`, ...(e.probe || { kind: 'photo' }) }); } if (!stop) { done++; show(); } } };
       await Promise.race([Promise.all([work(), work(), work()]), halted]); stop = true; st.clips.push(...got.filter(Boolean)); inOrder(); // three at a time, kept in the order they were chosen
     }, { cancel: halt });
   } finally { reading = false; }
   clipList(); rebuild();
-  if (bad.length) clipSay(`Could not open ${bad.join(', ')}. Save photos as JPEG or PNG, or videos as MP4 (H.264), and add them again.`);
+  if (bad.length) clipSay(explain(bad));
 }
 $('files').onclick = e => { e.target.value = ''; }; // lets the same file be picked twice
 $('files').onchange = e => addFiles(e.target.files);

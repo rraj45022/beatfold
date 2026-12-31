@@ -163,7 +163,7 @@ export function build(tpl, clips, grid, text, accent, voice, size = shapes.tall)
   if (voice) text = { ...text, ...tpl.quiet }; // the template's own running text makes room for the captions
   let shots = [], scenes = [], used = new Map(), n = 0, slot = Infinity, slots = [];
   const P = {
-    n: grid.n, F: text, accent, clips, get pics() { return stills(clips); },
+    n: grid.n, at: x => grid.at(x), F: text, accent, clips, get pics() { return stills(clips); },
     shot(from, to, speed = 1, clip) { // clip: a chosen one, or the next in line
       if (clip) return P.one(from, to, speed, clip);
       slots.push(to >= grid.n ? 0 : to - Math.max(0, from)); const m = to >= grid.n ? 1 : Math.max(1, Math.floor((to - Math.max(0, from)) / slot + .01)); if (m === 1) return P.one(from, to, speed);
@@ -186,6 +186,7 @@ export function build(tpl, clips, grid, text, accent, voice, size = shapes.tall)
 const srcTime = (s, t) => { const x = s.in + Math.max(0, t - s.t0) * s.speed, d = s.clip.dur; return isFinite(d) && d > 0 ? x % d : x; };
 
 // ---- frame sources: live preview ----
+const few = matchMedia('(pointer: coarse)').matches; // phones can only decode a few videos at once
 export class Live {
   constructor(res = 360) { this.res = res; this.els = new Map(); this.demo = new Map(); this.free = []; this.playing = false; }
   still(s, t) {
@@ -195,13 +196,13 @@ export class Live {
     const c = d.getContext('2d'), k = this.res / clip.w; c.setTransform(k, 0, 0, k, 0, 0); clip.draw(c, srcTime(s, t)); return { src: d, w: d.width, h: d.height };
   }
   sync(project, t, playing) { // get the video elements that are about to be needed in place
-    const want = project.shots.filter(s => s.clip.kind === 'video' && t > s.t0 - 1.1 && t < s.t1 + .02).slice(0, 8);
+    const want = project.shots.filter(s => s.clip.kind === 'video' && t > s.t0 - (few ? .7 : 1.1) && t < s.t1 + .02).slice(0, few ? 3 : 8);
     for (const [s, v] of this.els) if (!want.includes(s)) { v.pause(); this.els.delete(s); this.free.push(v); }
     for (const s of want) {
       let v = this.els.get(s);
       if (!v) {
         const i = this.free.findIndex(f => f.dataset.id === s.clip.id); v = i >= 0 ? this.free.splice(i, 1)[0] : null;
-        if (!v) { if (this.free.length > 3) { const o = this.free.shift(); o.removeAttribute('src'); o.load(); } v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.clip.url; v.dataset.id = s.clip.id; }
+        if (!v) { while (this.free.length && (few ? this.els.size + this.free.length >= 3 : this.free.length > 3)) { const o = this.free.shift(); o.removeAttribute('src'); o.load(); } v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.clip.url; v.dataset.id = s.clip.id; }
         v.currentTime = srcTime(s, t); this.els.set(s, v);
       }
       const on = playing && t >= s.t0, goal = srcTime(s, t);
@@ -231,6 +232,9 @@ export class Exact extends Live {
     })());
     return this.inputs.get(clip);
   }
+  // Holds a shot on its last frame and gives its decoder back. The oldest one is already being covered by newer shots.
+  async hold(s) { const o = this.open.get(s); if (!o?.it) return; const it = o.it; o.it = null; o.held = true; const n = this.now.get(s); if (n) { const c = mk(n.w, n.h); c.getContext('2d').drawImage(n.src, 0, 0); this.now.set(s, { src: c, w: n.w, h: n.h }); } try { await it.return?.(); } catch { } }
+  async room(max, but) { const on = [...this.open].filter(([s, o]) => o.it && s !== but).map(([s]) => s); while (on.length >= max) await this.hold(on.shift()); }
   async prepare(t) {
     for (const s of this.project.shots) {
       if (s.clip.full) { // photos are opened at full size only while they are on screen
@@ -242,11 +246,17 @@ export class Exact extends Live {
       let o = this.open.get(s);
       if (!o) {
         const tr = await this.track(s.clip), { fps } = this; let i = Math.round(t * fps);
-        if (tr) o = { it: tr.sink.canvasesAtTimestamps((function* () { for (; ; i++) yield tr.first + srcTime(s, i / fps); })()) };
+        if (tr) { if (few) await this.room(3); o = { from: j => tr.sink.canvasesAtTimestamps((function* () { for (; ; j++) yield tr.first + srcTime(s, j / fps); })()) }; o.it = o.from(i); }
         else { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.clip.url; await new Promise((r, j) => { v.onloadeddata = r; v.onerror = () => j(new Error(`${s.clip.name} could not be read`)); }); o = { v }; }
         this.open.set(s, o);
       }
-      if (o.it) { const r = (await o.it.next()).value; if (r) this.now.set(s, { src: r.canvas, w: r.canvas.width, h: r.canvas.height }); }
+      if (o.held) continue;
+      if (o.it) {
+        let r; try { r = (await o.it.next()).value; } catch (e) { // refused: free the others, try once more, then settle for a still
+          console.warn('decoder lost', e); try { await this.room(1, s); await new Promise(k => setTimeout(k, 150)); o.it = o.from(Math.round(t * this.fps)); r = (await o.it.next()).value; } catch { o.it = null; o.held = true; const p = s.clip.poster; if (!this.now.has(s) && p) this.now.set(s, { src: p, w: p.width, h: p.height }); }
+        }
+        if (r) this.now.set(s, { src: r.canvas, w: r.canvas.width, h: r.canvas.height });
+      }
       else { const { v } = o; await new Promise(r => { const done = () => { clearTimeout(k); r(); }, k = setTimeout(done, 1500); v.onseeked = done; v.currentTime = srcTime(s, t) + .001; }); this.now.set(s, { src: v, w: v.videoWidth, h: v.videoHeight }); }
     }
   }

@@ -86,6 +86,22 @@ export async function scanVideo(file, budget = 5000) {
   return { taken, scan };
 }
 
+const opened = async file => { const mb = await import('../vendor/mediabunny.js'), input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS }); return { mb, input, tr: await input.getPrimaryVideoTrack() }; };
+/** Length, size and stills of a video that the browser's own player would not open. */
+export async function readStills(file, many) {
+  const { mb, input, tr } = await opened(file);
+  try {
+    if (!tr || !await tr.canDecode()) throw new Error('unreadable');
+    const first = await tr.getFirstTimestamp(), dur = await tr.computeDuration() - first, w = await tr.getDisplayWidth(), h = await tr.getDisplayHeight(), k = Math.min(1, 540 / w), sink = new mb.CanvasSink(tr, { width: Math.round(w * k), height: Math.round(h * k), fit: 'fill' });
+    const at = dur > 1.5 ? many ? [.08, .7] : [.08, .5, .7, .92] : [], ts = [Math.min(1, dur * .3), ...at.map(x => dur * x)], pics = []; for (const t of ts) { const r = await sink.getCanvas(first + t); if (r) pics.push(r.canvas); } if (!pics.length) throw new Error('no picture');
+    return { dur, w, h, poster: pics[0], frames: pics.slice(1) };
+  } finally { input.dispose(); }
+}
+/** Why a video would not open: 'gone' (the file cannot be read), 'format' (no decoder for it) or 'busy'. */
+export async function probe(file) {
+  try { await file.slice(0, 64).arrayBuffer(); } catch { return { kind: 'gone' }; }
+  try { const { input, tr } = await opened(file); try { const codec = { avc: 'H.264', hevc: 'HEVC', av1: 'AV1', vp9: 'VP9', vp8: 'VP8' }[tr?.codec ?? await tr?.getCodec?.()] || 'unknown format'; return { kind: tr && await tr.canDecode() ? 'busy' : 'format', codec }; } finally { input.dispose(); } } catch { return { kind: 'format', codec: 'unknown format' }; }
+}
 /** Puts clips in the order they were filmed, if every one of them says when that was. */
 export function byDate(clips) {
   if (clips.length < 2 || clips.some(c => !c.taken) || new Set(clips.map(c => c.taken)).size < 2) return null;
