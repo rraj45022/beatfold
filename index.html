@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Beatfold reel maker</title>
-<meta name="claude:search" content="A website for making upright, wide or square reels from templates. A person spins a giant record to pick one of seven animated styles by occasion, such as a trip, New Year or a birthday, adds photos and videos, then goes through short steps for song, voice-over and words, and saves an MP4 whose cuts land on the beat. Finished reels come with captions, a cover and song ideas for posting. The page changes colour with the style. Similar to a CapCut template picker or a beat-sync video maker.">
+<meta name="claude:search" content="A website for making upright, wide or square reels from templates. Two choices come first, remixing videos into a film or animating photos, each with a live sample. A person can also spin a giant record to pick one of seven animated styles by occasion, such as a trip, New Year or a birthday, adds photos and videos, then goes through short steps for song, voice-over and words, and saves an MP4 whose cuts land on the beat. Finished reels come with captions, a cover and song ideas for posting. The page changes colour with the style. Similar to a CapCut template picker or a beat-sync video maker.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@700&family=DM+Serif+Display&family=Barlow+Condensed:wght@600;800&family=Dela+Gothic+One&family=Instrument+Serif:ital@1&family=Syne:wght@800&family=Unbounded:wght@800&family=Outfit:wght@400;500;600;700;800&display=swap">
@@ -15,12 +15,19 @@
 <main id="top">
 <section class="hero" id="templates">
   <canvas id="sky" aria-hidden="true"></canvas>
-  <h1>Your photos, cut to the beat</h1>
+  <h1>Your videos and photos, cut to the beat</h1>
+  <div class="ways">
+    <article class="way a"><button class="shot" id="remix-sample" aria-label="Play the sample: Remix my videos"><canvas id="remix-view" aria-hidden="true"></canvas></button>
+      <div><h2>Remix my videos</h2><p>The best part of each clip, joined into one film.</p><p class="also">Photos work too, with a slow zoom.</p><label class="btn"><input type="file" id="remix-files" accept="video/*,image/*,.heic,.heif" multiple aria-label="Remix my videos: choose files">Choose files</label></div></article>
+    <article class="way b"><button class="shot" id="animate-sample" aria-label="Play the sample: Animate my photos"><canvas id="animate-view" aria-hidden="true"></canvas></button>
+      <div><h2>Animate my photos</h2><p>Lots of photos, moving together as one picture.</p><p class="also">Videos work too, as stills and moving shots.</p><label class="btn"><input type="file" id="animate-files" accept="video/*,image/*,.heic,.heif" multiple aria-label="Animate my photos: choose files">Choose files</label></div></article>
+  </div>
+  <h2 class="or">Or start from a style</h2>
   <div class="wheel" id="wheel"></div>
   <div class="act">
     <p id="about"></p>
     <div class="chips" id="chips" role="group" aria-label="What is your reel for?"></div>
-    <div class="go2"><label class="btn main"><input type="file" id="files1" accept="video/*,image/*,.heic,.heif" multiple>Add photos and videos</label><button class="btn ghost" id="sample">Play a sample</button></div>
+    <div class="go2"><label class="btn main"><input type="file" id="files1" accept="video/*,image/*,.heic,.heif" multiple>Add files to this style</label><button class="btn ghost" id="sample">Play a sample</button></div>
     <small>Upright, wide or square. No account. Your files stay on your device.</small>
   </div>
 </section>
@@ -38,7 +45,7 @@
     <div class="steps" id="steps" role="group" aria-label="Steps"></div>
     <div class="panel" id="p-style" hidden><h3>Pick a style</h3><div class="pick" id="tabs" role="group" aria-label="Style"></div></div>
 
-    <div class="panel" id="p-clips"><h3>Add your photos and videos</h3>
+    <div class="panel" id="p-clips"><h3>Add your videos and photos</h3>
     <p class="hint" id="cliphint"></p>
     <label class="place" id="placebox" for="place" hidden>Where was it?<input id="place" maxlength="40" autocomplete="off"></label>
     <ul id="clips"></ul>
@@ -104,6 +111,7 @@
 
 <section class="qa" id="questions"><h2>Questions</h2><div>
   <details><summary>Where do my videos go?</summary><p>Nowhere. Your clips and song are opened, cut and encoded inside your own browser. Nothing is uploaded.</p></details>
+  <details><summary>Should I remix or animate?</summary><p>Remix my videos if you have clips: it looks through each one, keeps the best part and joins them into a film. Animate my photos if you have lots of pictures: it sets them moving together. Both take videos and photos, mixed any way you like, and you can switch style afterwards without adding your files again.</p></details>
   <details><summary>Can I make wide or square videos?</summary><p>Yes. Pick a shape under the preview: 9:16 for Reels, Shorts and Stories, 16:9 for YouTube and TV, 1:1 for a square post, or 4:5 for the Instagram feed. Every style has its own layout for each shape. Upright photos in a wide video sit over a soft copy of themselves, so faces are not cut off.</p></details>
   <details><summary>Can I use my own voice?</summary><p>Yes. Choose Your own voice, record it or add a file, and type what it says. The captions follow your voice, and you can edit them any time. If they run early or late, move the timing slider.</p></details>
   <details><summary>Can I use any song?</summary><p>The cuts follow any song you add, but only post music you have the right to use. Finished reels come with song ideas you can add inside Instagram or YouTube. The built-in songs were made for Beatfold with AI music tools, and the voice-overs are AI voices.</p></details>

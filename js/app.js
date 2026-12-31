@@ -4,6 +4,7 @@ import { templates } from './templates.js';
 import { demoClips } from './demo.js';
 import { themes, themeOf, words as kitWords, songsFor, findMore } from './kit.js';
 import { songs, voices } from './library.js';
+import { Sample } from './compare.js';
 import { align, tidy } from './align.js';
 import { scanVideo, scanPhoto, photoDate, byDate } from './scan.js';
 
@@ -57,6 +58,15 @@ $('sample').onclick = async () => { if (busy || reading) return; await cover('Lo
 $('files1').onclick = e => { idle = false; e.target.value = ''; };
 $('files1').onchange = async e => { const f = [...e.target.files]; if (!f.length) return; openStep('clips'); const c = choose(); await addFiles(f); await c; $('studio').scrollIntoView(); };
 
+// Remix or animate: each has its own sample, and goes straight from files to a playing reel.
+const ways = [['remix', 'tripfilm'], ['animate', 'moments']].map(([id, tpl]) => {
+  const t = templates.find(x => x.id === tpl), start = async files => { if (busy || reading) return; idle = false; turnTo(templates.indexOf(t)); if (files) { openStep('clips'); await addFiles(files); if (!st.clips.length) { $('studio').scrollIntoView(); return; } } await cover('Loading the style', () => pick(t), { after: 200 }); $('studio').scrollIntoView(); if (st.song) play(0); };
+  $(id + '-sample').onclick = () => start(); $(id + '-files').onclick = e => { e.target.value = ''; }; $(id + '-files').onchange = e => { const f = [...e.target.files]; if (f.length) start(f); };
+  return { cv: $(id + '-view'), s: new Sample($(id + '-view'), id, t, demoGrid) };
+});
+ways.forEach(w => eye.observe(w.cv)); let tick = 0;
+function samples(ms) { const w = ways[tick++ % 2]; if (seen.has(w.cv)) w.s.draw(ms / 1000); } // in turn, to save power
+
 // The record itself: grooves, and rings of sound around its edge that kick on the beat.
 function sky(t) {
   const cv = $('sky'), w = cv.clientWidth, h = cv.clientHeight; if (!w) return; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
@@ -88,7 +98,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 let last = 0;
 function loop(ms) {
   requestAnimationFrame(loop); if (busy || $('wait').open || ms - last < 24) return; last = ms;
-  if (!calm) hero(ms);
+  if (!calm) { samples(ms); hero(ms); }
   if (!pr) return; if (playing && now() >= pr.grid.dur) play(0);
   const t = Math.min(now(), pr.grid.dur - .001); live.sync(pr, t, playing);
   if (seen.has($('view'))) kit.draw(pr, t, live.frame);
@@ -372,6 +382,6 @@ $('quiet').onclick = async () => { $('quiet').disabled = true; $('quietmsg').tex
 // ---------- start ----------
 tabs(); fields(); clipList(); picks(); icon(); turnTo(front); place(); shape(st.shape);
 const fonts = Promise.race([Promise.all(['400 80px Anton', '700 80px Caveat', '800 80px Unbounded', '800 80px Syne', 'italic 400 80px "Instrument Serif"', '600 80px Outfit', '400 80px "DM Serif Display"', '400 80px "Dela Gothic One"', '800 80px "Barlow Condensed"', '600 80px "Barlow Condensed"'].map(f => document.fonts.load(f, 'ABC 30%').catch(() => { }))), new Promise(r => setTimeout(r, 4000))]);
-fonts.then(() => { phones.forEach(p => paint(p, p.off)); sky(.05); requestAnimationFrame(loop); });
+fonts.then(() => { ways.forEach(w => w.s.draw(2.05)); phones.forEach(p => paint(p, p.off)); sky(.05); requestAnimationFrame(loop); });
 useBuiltIn(st.tpl.song).then(() => { if (!playing) pos = 2.4; });
 window.beatfold = { st, get project() { return pr; } }; // for tests
