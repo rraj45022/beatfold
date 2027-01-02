@@ -1,6 +1,7 @@
 // Drawing kit shared by every template. The stage is 1080 x 1920 unless another shape is chosen.
 // W and H follow the project being built or drawn, so scenes that use them fill any shape.
 import { bestIn } from './scan.js';
+import { fitFrame, fitStill, fitMark } from './fit.js';
 import { maskNow, maskSoon, photoMask, boxOf } from './subject.js';
 export let W = 1080, H = 1920;
 export const shapes = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080], feed: [1080, 1350] };
@@ -22,9 +23,9 @@ const kept = new WeakMap(), drawn = new Map();
 const fitTo = (src, max) => { if (Math.max(src.width, src.height) <= max) return src; const w = src.width, h = src.height, k = Math.min(1, max / Math.max(w, h)), c = mk(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; };
 export function stills(clips) {
   const all = clips.map((clip, of) => {
-    const bank = clip.kind === 'demo' ? drawn : kept, key = clip.kind === 'demo' ? clip.id : clip; if (bank.has(key)) return bank.get(key).map(s => ({ ...s, of }));
+    const bank = clip.kind === 'demo' ? drawn : kept, key = clip.kind === 'demo' ? clip.id : clip; const set = fitMark(clip), had = bank.get(key); if (had?.set === set) return had.map(s => ({ ...s, of }));
     const src = clip.kind === 'image' ? [clip.view] : clip.kind === 'video' ? [clip.poster, ...(clip.frames || [])] : [1, 3.4, 5.8].map(t => { const c = mk(clip.w * 1.5, clip.h * 1.5), x = c.getContext('2d'); x.scale(1.5, 1.5); clip.draw(x, t); return c; });
-    const r = src.filter(Boolean).map(s => ({ big: fitTo(s, 1100), sm: fitTo(s, 220) })); bank.set(key, r); return r.map(s => ({ ...s, of }));
+    const r = src.filter(Boolean).map(s => fitStill(s, clip.fit)).map(s => ({ big: fitTo(s, 1100), sm: fitTo(s, 220) })); r.set = set; bank.set(key, r); return r.map(s => ({ ...s, of }));
   }), out = [];
   for (let i = 0; i < 8; i++) for (const a of all) if (a[i]) out.push(a[i]); // different clips next to each other
   return out;
@@ -62,7 +63,7 @@ export class Kit {
     c.setTransform(w / W, 0, 0, h / H, 0, 0); return c;
   }
   draw(project, t, frame) {
-    stage(project.size); const { c, cv } = this; this.clips = project.clips; this.t = t; this.g = project.grid; this.frame = frame;
+    stage(project.size); const { c, cv } = this; this.clips = project.clips; this.t = t; this.g = project.grid; this.frame = (s, at) => fitFrame(frame(s, at), s, at, Math.max(cv.width, cv.height) * 1.3);
     c.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
     const p = this.g.pos(t); this.p = p; this.hit = Math.exp(-(t - this.g.at(Math.floor(p))) * 9); // 1 on the beat, then decays
@@ -129,7 +130,7 @@ export class Kit {
   }
   // A clip cropped to fill a box (full: always, even when little of it shows). z zoom, dx/dy pan, r tilt, mono, punch (contrast), tint [colour, mode, alpha]
   img(shot, x = 0, y = 0, w = W, h = H, o = {}) {
-    shot = part(shot, this.t); this.see(shot.clip, x, y, w, h, o.a); const f = this.frame(shot, this.t), c = this.c; c.save(); c.globalAlpha *= o.a ?? 1;
+    shot = part(shot, this.t); o.flip ? this.see(shot.clip, x + w, y, -w, h, o.a) : this.see(shot.clip, x, y, w, h, o.a); const f = this.frame(shot, this.t), c = this.c; c.save(); c.globalAlpha *= o.a ?? 1;
     c.beginPath(); o.rad ? c.roundRect(x, y, w, h, o.rad) : c.rect(x, y, w, h); c.clip();
     if (f) {
       const { loose, s } = this.size(shot, f, w, h, o);

@@ -1,5 +1,6 @@
 // Three slow, romantic templates. Each one holds something back until its last bars:
 // Red Thread: will the two threads meet? Lantern Night: what are the lights turning into? Ink Bloom: what is the missing word?
+import { sizeOf } from './fit.js';
 import { W, H, tall, wide, out, back, clamp, hash, words } from './render.js';
 
 const IS = 'italic 400 $px "Instrument Serif", Georgia, serif', CG = '600 $px "Cormorant Garamond", Georgia, serif', IT = '400 $px Italianno, "Snell Roundhand", cursive', OF = '500 $px Outfit, system-ui, sans-serif';
@@ -10,7 +11,7 @@ const kept = {}, once = (key, fn) => kept[key] ||= fn();
 const landing = n => 4 * Math.max(1, Math.round((n - 8) / 4)); // the beat where the last part starts, always on a bar
 const named = s => s && !/^@?yourname$/i.test(s.trim()) ? s.trim() : '';
 // How wide a clip is for its height, kept within what a print or a lantern can look like, so couples are not cropped out of it.
-const shapeOf = (s, lo, hi) => { const c = (s.parts ? s.parts[0] : s).clip, v = c.kind === 'image' ? c.view : c.poster || c, w = v.width || v.w || 3, h = v.height || v.h || 4; return clamp(w / h, lo, hi); };
+const shapeOf = (s, lo, hi) => { const [w, h] = sizeOf((s.parts ? s.parts[0] : s).clip); return clamp(w / h, lo, hi); };
 // A soft round light, made once per colour.
 const light = (c, x, y, r, col, a = 1) => { if (a <= .005 || r < 1) return; const s = once('light' + col, () => { const v = mk(128, 128), g = v.getContext('2d'), q = g.createRadialGradient(64, 64, 0, 64, 64, 64); q.addColorStop(0, fade(col, 1)); q.addColorStop(.25, fade(col, .55)); q.addColorStop(.6, fade(col, .13)); q.addColorStop(1, fade(col, 0)); g.fillStyle = q; g.fillRect(0, 0, 128, 128); return v; }); const was = c.globalAlpha; c.globalAlpha = was * clamp(a); c.drawImage(s, x - r, y - r, 2 * r, 2 * r); c.globalAlpha = was; };
 const heart = t => [16 * Math.sin(t) ** 3 / 17, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 17]; // about -1 to 1 each way, from the dip at the top round to the point

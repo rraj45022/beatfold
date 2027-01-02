@@ -5,6 +5,7 @@ import { demoClips } from './demo.js';
 import { themes, themeOf, words as kitWords, songsFor, findMore } from './kit.js';
 import { songs, voices } from './library.js';
 import { Sample } from './compare.js';
+import { fitStill } from './fit.js';
 import { editor } from './edit.js';
 import { align, tidy } from './align.js';
 import { scanVideo, readStills, probe, scanPhoto, photoDate, byDate } from './scan.js';
@@ -168,12 +169,12 @@ function fields() {
 // ---------- clips ----------
 function hint() {
   const n = st.clips.length, room = pr?.shown ?? n, film = !!st.tpl.film, left = st.clips.filter(c => c.kind === 'demo').length; $('clipsall').hidden = n < 2; steps();
-  $('cliphint').textContent = !n ? 'These are samples. Add your own here, or tap one in the player to change just that one.' : left ? `${left} of ${n} are still samples. Tap them in the player to change them, or add your own here and the samples go away.`  : film ? `${n} added${st.sorted ? ', in the order they were filmed' : ''}. ${room < n ? st.full ? `${n - room} left out, with almost nothing to see. ` : `The best ${room} are used at this length. Choose Full under Song to use them all. ` : ''}The main part of each is picked for you${pr ? `, and the film is ${mmss(Math.round(pr.grid.dur))} long` : ''}. Press ★ on the one for the slow-motion moment${st.clips.some(c => c.kind === 'video') ? ', or ↻ to use another part of a clip' : ''}.` : room < n ? `${n} added. ${st.tpl.name} has room for about the first ${room} at this length. Pick a longer length, or a template that fits them all: ${templates.filter(t => t.many).map(t => t.name).join(', ')}.` : `${n} added. ${st.tpl.tip || 'They play in this order.'}`;
+  $('cliphint').textContent = !n || left === n ? 'These are samples. Add your own here, or tap one in the player to change just that one.' : left ? `${left} of ${n} are still samples. Tap them in the player to change them, or add your own here and the samples go away.`  : film ? `${n} added${st.sorted ? ', in the order they were filmed' : ''}. ${room < n ? st.full ? `${n - room} left out, with almost nothing to see. ` : `The best ${room} are used at this length. Choose Full under Song to use them all. ` : ''}The main part of each is picked for you${pr ? `, and the film is ${mmss(Math.round(pr.grid.dur))} long` : ''}. Press ★ on the one for the slow-motion moment${st.clips.some(c => c.kind === 'video') ? ', or ↻ to use another part of a clip' : ''}.` : room < n ? `${n} added. ${st.tpl.name} has room for about the first ${room} at this length. Pick a longer length, or a template that fits them all: ${templates.filter(t => t.many).map(t => t.name).join(', ')}.` : `${n} added. ${st.tpl.tip || 'They play in this order.'}`;
 }
 $('clearclips').onclick = () => { if (busy || reading) return; for (const c of st.clips) if (c.url) URL.revokeObjectURL(c.url); st.clips = []; st.moved = st.sorted = false; clipSay(); clipList(); rebuild(); };
 const thumb = c => {
-  const cv = document.createElement('canvas'); cv.width = 180; cv.height = 240; const x = cv.getContext('2d'); if (c.kind === 'demo') { x.scale(.5, .5); x.translate(0, -80); c.draw(x, 1.5); return cv; }
-  const s = c.view || c.poster; if (s) { const k = Math.max(180 / s.width, 240 / s.height); x.drawImage(s, 90 - s.width * k / 2, 120 - s.height * k / 2, s.width * k, s.height * k); } return cv;
+  const cv = document.createElement('canvas'); cv.width = 180; cv.height = 240; const x = cv.getContext('2d'); if (c.kind === 'demo') { if (c.fit) { const b = document.createElement('canvas'); b.width = c.w; b.height = c.h; c.draw(b.getContext('2d'), 1.5); const s = fitStill(b, c.fit), k = Math.max(180 / s.width, 240 / s.height); x.drawImage(s, 90 - s.width * k / 2, 120 - s.height * k / 2, s.width * k, s.height * k); return cv; } x.scale(.5, .5); x.translate(0, -80); c.draw(x, 1.5); return cv; }
+  const raw = c.view || c.poster, s = raw && fitStill(raw, c.fit); if (s) { const k = Math.max(180 / s.width, 240 / s.height); x.drawImage(s, 90 - s.width * k / 2, 120 - s.height * k / 2, s.width * k, s.height * k); } return cv;
 };
 function clipList() {
   const own = st.clips.length > 0; hint(); 
@@ -269,11 +270,16 @@ async function replaceClip(old, file) {
   if (c) { const i = placeOf(old); if (i < 0) return; const was = st.clips[i]; c.star = was.star; st.clips[i] = c; if (was.url) URL.revokeObjectURL(was.url); moved(); } clipList(); rebuild(); if (pr) { pos = Math.min(at, pr.grid.dur); $('seek').value = pos / pr.grid.dur * 1000; }
 }
 function swapClips(a, b) { if (busy || reading) return; const i = placeOf(a), j = placeOf(b); if (i < 0 || j < 0) return; [st.clips[i], st.clips[j]] = [st.clips[j], st.clips[i]]; moved(); clipList(); rebuild(); }
+// Moving, zooming and turning. Shown at once; stills and layouts that depend on it follow when the finger rests.
+let fitLag; function adjust(clip, fit) {
+  const i = placeOf(clip); if (i < 0) return; const fresh = pr.clips.find(x => x.id === clip.id), me = st.clips[i]; for (const c of new Set([me, fresh, clip])) if (c) { c.fit = fit; c.box = null; } for (const s of pr.shots) if (s.clip.id === clip.id) s.box = null;
+  clearTimeout(fitLag); fitLag = setTimeout(() => { clipList(); rebuild(false, true); }, 180);
+}
 edit = editor({ screen: $('view').parentElement, view: $('view'), chips: $('wordrow'), app: {
   st, project: () => pr, pos: () => Math.min(now(), pr.grid.dur - .001), playing: () => playing, pause, play, busy: () => busy || reading || !!recorder, voice: () => !!(st.voice && voiceNow()), still: icon,
   seek(t) { pos = t; $('seek').value = t / pr.grid.dur * 1000; }, draw: () => record(kit, () => kit.draw(pr, Math.min(now(), pr.grid.dur - .001), live.frame)),
   frame: (s, t) => s.clip.kind !== 'video' ? live.still(s, t) : s.clip.poster && { src: s.clip.poster, w: s.clip.poster.width, h: s.clip.poster.height },
-  retext: () => rebuild(false, true), clips: clipsNow, swap: swapClips, replace: replaceClip, thumb, toVoice() { openStep('voice'); (st.voiceId === 'own' ? $('script') : $('p-voice')).scrollIntoView({ block: 'center' }); if (st.voiceId === 'own') $('script').focus(); }
+  retext: () => rebuild(false, true), adjust, clips: clipsNow, swap: swapClips, replace: replaceClip, thumb, toVoice() { openStep('voice'); (st.voiceId === 'own' ? $('script') : $('p-voice')).scrollIntoView({ block: 'center' }); if (st.voiceId === 'own') $('script').focus(); }
 } });
 $('files').onclick = e => { e.target.value = ''; }; // lets the same file be picked twice
 $('files').onchange = e => addFiles(e.target.files);
