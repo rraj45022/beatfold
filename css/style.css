@@ -103,3 +103,4 @@ footer{background:var(--ink);color:var(--cream);padding:28px var(--g);display:fl
 .pop p{font-weight:500}.slide{display:grid;grid-template-columns:42px minmax(0,1fr) 48px;align-items:center;gap:8px}.slide input{width:100%;height:36px;accent-color:var(--plum)}.slide output{text-align:right;font-variant-numeric:tabular-nums;font-weight:500}
 .turns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.turns button{min-height:44px;border:2px solid var(--ink);border-radius:12px;background:#fff;font-weight:600}.turns button:disabled{opacity:.4;cursor:default}
 @media(min-width:641px){.moving .pop{top:0!important;left:calc(100% + 16px);transform:none}}
+.stage:has(.editing){z-index:8}
