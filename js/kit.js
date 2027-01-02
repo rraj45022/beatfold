@@ -24,7 +24,7 @@ export const themes = {
   shop: { name: 'Shop and launch', tags: ['smallbusiness', 'newdrop', 'shoplocal', 'sale', 'reels'], find: 'product launch', songs: [
     ['Shut Up and Dance', 'WALK THE MOON', 128], ['Uptown Funk', 'Mark Ronson, Bruno Mars', 115], ['Timber', 'Pitbull, Kesha', 130], ['Firework', 'Katy Perry', 124], ['Kar Gayi Chull', 'Badshah, Neha Kakkar', 0, 'Hindi']] }
 };
-const home = { tripfilm: 'travel', papercut: 'travel', headliner: 'recap', ribbon: 'shop', fulldeck: 'memories', flythrough: 'recap', moments: 'memories', knockout: 'gym', postcard: 'travel', bigdrop: 'shop' };
+const home = { tripfilm: 'travel', redthread: 'love', lanterns: 'love', inkbloom: 'love', papercut: 'travel', headliner: 'recap', ribbon: 'shop', fulldeck: 'memories', flythrough: 'recap', moments: 'memories', knockout: 'gym', postcard: 'travel', bigdrop: 'shop' };
 export const themeOf = (id, f) => id === 'yearroll' ? /^\s*(19|20)\d\d\s*$/.test(f.to) ? 'newyear' : 'birthday' : home[id];
 
 // Three ways to say it. Each is [hook, second line, question].
@@ -43,7 +43,7 @@ const clip = (s, n) => s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, 
 export function words(theme, id, text, secs, turn = 0, wide = false) { // a wide video is not a Short
   const handle = /^@?yourname$/i.test((text.handle || '').trim()) ? '' : (text.handle || '').trim(), T = themes[theme];
   const d = new Date(), Y = d.getFullYear() - (d.getMonth() < 6 ? 1 : 0), given = [text.from, text.to].map(x => String(x || '').trim()), isYear = given.every(x => /^\d{4}$/.test(x)), own = given.every(Boolean) && isYear === (theme === 'newyear'); // a year for New Year, an age for a birthday
-  const f = { id, age: own, from: own ? given[0] : String(Y), to: own ? given[1] : String(Y + 1), line: calm(text.line), title: calm(text.title || text.head).replace(/\*/g, ''), offer: calm(text.offer).replace(/\boff\b/, 'off'), end: calm(text.end || text.cta).replace(/\*/g, ''), notes: list(text.notes || (text.lines || '').replace(/\*/g, '') || text.places || text.punch || text.info), secs: Math.round(secs) };
+  const f = { id, age: own, from: own ? given[0] : String(Y), to: own ? given[1] : String(Y + 1), line: calm(text.line), title: calm(text.title || text.head).replace(/\*/g, '') + (id === 'inkbloom' ? ' ____' : ''), offer: calm(text.offer).replace(/\boff\b/, 'off'), end: calm(text.end || text.cta).replace(/\*/g, ''), notes: list(text.notes || (text.lines || '').replace(/\*/g, '') || text.places || text.punch || text.info), secs: Math.round(secs) };
   const [hook, second, ask] = lines[theme](f)[turn % 3], year = /^\d{4}$/.test(f.from) && theme === 'newyear', tags = [...(year ? [`${f.from}recap`, `newyear${f.to}`] : []), ...T.tags].slice(0, 5); // Instagram allows five
   const tag = tags.map(t => `#${t}`), title = clip(`${hook.replace(/\.$/, '')} | ${T.name}`.replace(/[<>]/g, ''), 92) + (wide ? '' : ' #Shorts');
   return {

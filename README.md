@@ -8,6 +8,7 @@ Run it: `python3 -m http.server 8000` in this folder, then open http://localhost
 - `js/render.js` drawing kit, preview, sound mix and MP4 export
 - `js/templates.js` the templates. Each is one object: words, colours, `build()` for scenes and `caption()` for spoken words
 - `js/memories.js` the templates that move many pictures at once: Year Roll, Fly Through, Every Moment
+- `js/romance.js` the romantic templates, each with a slow reveal at the end: Red Thread, Lantern Night, Ink Bloom
 - `js/cuts.js` the templates where words and objects pass behind the subject: Paper Cut, Headliner, Ribbon, Full Deck
 - `js/subject.js` lifts the subject out of a frame: people with MediaPipe Selfie Segmentation, and the skyline where there is open sky
 - `js/compare.js` the two samples at the top of the page, remix and animate
