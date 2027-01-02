@@ -100,7 +100,7 @@ const postcard = {
     const cap = () => caps.length ? caps[ci++ % caps.length] : '';
     const grade = K => { K.fill('#ffb067', .22, 'soft-light'); K.fill('#123a55', .16, 'lighten'); };
     const film = K => { K.leak(.28 + .14 * Math.sin(K.t * 1.7)); K.grain(.2); };
-    const hand = (K, s, q, x, y, px, col, r = -.04) => { const e = inout(q); if (e <= 0 || !s) return; const c = K.c; c.save(); c.translate(x, y); c.rotate(r); c.beginPath(); c.rect(-W * .45, -px, W * .9 * e, px * 1.6); c.clip(); K.text(s, 0, 0, HAND, px, col, { max: W * .84 }); c.restore(); };
+    const hand = (K, s, q, x, y, px, col, r = -.04) => { const e = inout(q); if (e <= 0 || !s) return; const c = K.c; c.save(); c.translate(x, y); c.rotate(r); c.beginPath(); c.rect(-W * .45, -px, W * .9 * e, px * 1.6); c.clip(); K.says(s, () => K.text(s, 0, 0, HAND, px, col, { max: W * .84 }), e); c.restore(); };
     const arch = (c, x, y, w, h, k) => { const r = w / 2 * k; c.beginPath(); c.moveTo(x, y + h); c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r); c.lineTo(x + w, y + h); c.closePath(); };
     // the window: e = 0 is an arch on paper, e = 1 fills the screen
     const R = tall() ? [190, 250, 700, 970] : wide() ? [W * .1, H * .12, W * .33, H * .78] : [W * .24, H * .09, W * .52, H * .55]; // the arch when it is a window

@@ -41,8 +41,20 @@ function grain() {
 // With many clips one shot shows several in turn, changing on the beat. This finds the current one.
 const part = (shot, t) => { if (!shot.parts) return shot; let r = shot.parts[0]; for (const p of shot.parts) if (t >= p.t0 - 1e-6) r = p; return r; };
 
+// While a frame is drawn inside record(), every string and every clip on it is noted with its place, as shares of the picture.
+let REC = null;
+const spotOf = (c, x0, y0, x1, y1) => { const m = c.getTransform(), { width: w, height: h } = c.canvas; return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => [(m.a * x + m.c * y + m.e) / w, (m.b * x + m.d * y + m.f) / h]); };
+export function record(kit, draw) {
+  const P = CanvasRenderingContext2D.prototype, { fillText, drawImage } = P, r = { texts: [], pics: [], subjects: new Map() }, mine = c => c.canvas.width === kit.cv.width && c.canvas.height === kit.cv.height; REC = r;
+  P.fillText = function (s, x, y, ...o) { fillText.call(this, s, x, y, ...o); if (kit.deco || !mine(this) || !String(s).trim()) return; const m = this.measureText(s), q = spotOf(this, x - m.actualBoundingBoxLeft, y - m.actualBoundingBoxAscent, x + m.actualBoundingBoxRight, y + m.actualBoundingBoxDescent), X = q.map(p => p[0]), Y = q.map(p => p[1]); r.texts.push({ s: String(s), whole: kit.whole, field: kit.field, voice: kit.voiced, a: this.globalAlpha * (kit.seen ?? 1), box: [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)] }); };
+  P.drawImage = function (src, ...o) { drawImage.call(this, src, ...o); const s = r.subjects.get(src); if (s && o.length === 4 && mine(this)) { const [x, y, w, h] = o, b = s.box; r.pics.push({ clip: s.clip, a: this.globalAlpha, q: spotOf(this, x + b[0] * w, y + b[1] * h, x + b[2] * w, y + b[3] * h) }); } };
+  try { draw(); } finally { P.fillText = fillText; P.drawImage = drawImage; REC = null; } return r;
+}
 export class Kit {
   constructor(canvas) { this.cv = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.tmp = {}; }
+  // Draws the words of s, or part of them. seen: how much of them has been uncovered so far. field: the box they were typed in, when s is not the same as what was typed.
+  says(s, fn, seen = 1, field) { const was = [this.whole, this.seen, this.field]; this.whole ??= s; this.seen = (this.seen ?? 1) * clamp(seen); this.field ??= field; try { return fn(); } finally { [this.whole, this.seen, this.field] = was; } }
+  see(clip, x, y, w, h, a = 1) { const c = this.c; if (REC && clip && c.canvas.width === this.cv.width && c.canvas.height === this.cv.height) REC.pics.push({ clip, a: c.globalAlpha * a, q: spotOf(c, x, y, x + w, y + h) }); }
   layer(name) { // scratch canvas at the output size
     const { width: w, height: h } = this.cv; let l = this.tmp[name];
     if (!l || l.width !== w || l.height !== h) { l = this.tmp[name] = mk(w, h); }
@@ -50,14 +62,14 @@ export class Kit {
     c.setTransform(w / W, 0, 0, h / H, 0, 0); return c;
   }
   draw(project, t, frame) {
-    stage(project.size); const { c, cv } = this; this.t = t; this.g = project.grid; this.frame = frame;
+    stage(project.size); const { c, cv } = this; this.clips = project.clips; this.t = t; this.g = project.grid; this.frame = frame;
     c.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
     const p = this.g.pos(t); this.p = p; this.hit = Math.exp(-(t - this.g.at(Math.floor(p))) * 9); // 1 on the beat, then decays
     this.said = this.saying(project, t);
     for (const s of project.scenes) if (p >= s.from && p < s.to) { c.save(); s.draw(this, p - s.from, s.to - s.from); c.restore(); }
     const v = project.voice, u = v && t - v.at;
-    if (v && u >= 0 && project.tpl.caption) { const ph = v.phrases.findLast(x => u >= x[0].a - .06); if (ph && u < ph.end) { c.save(); const mid = project.tpl.middle; this.at(mid ? [0, 760, 1080, 400] : [0, 1190, 1080, 430], [0, .62, 1, .36], mid ? [0, .3, 1, .4] : [0, .6, 1, .38], () => project.tpl.caption(this, ph, ph.findLastIndex(w => u >= w.a - .06), u, project.accent, v.phrases.indexOf(ph))); c.restore(); } }
+    if (v && u >= 0 && project.tpl.caption) { const ph = v.phrases.findLast(x => u >= x[0].a - .06); if (ph && u < ph.end) { this.voiced = true; c.save(); const mid = project.tpl.middle; this.at(mid ? [0, 760, 1080, 400] : [0, 1190, 1080, 430], [0, .62, 1, .36], mid ? [0, .3, 1, .4] : [0, .6, 1, .38], () => project.tpl.caption(this, ph, ph.findLastIndex(w => u >= w.a - .06), u, project.accent, v.phrases.indexOf(ph))); c.restore(); this.voiced = false; } }
   }
   // The phrase being spoken, for templates that build their scenes around it: its words, and how long ago each was said.
   saying(project, t) { const v = project.voice; if (!v) return null; const u = t - v.at, ph = v.phrases.findLast(x => u >= x[0].a - .06); return ph && u < ph.end ? { words: ph.map(w => w.w), ago: ph.map(w => u - w.a + .06), n: v.phrases.indexOf(ph) } : { words: [], ago: [], n: -1 }; }
@@ -67,13 +79,14 @@ export class Kit {
     try { return fn(); } finally { stage(was); c.restore(); }
   }
   // Kinetic type: every line fills the width, and share[] says how tall each one is.
-  stretch(L, x, y, w, h, font, col, share, o = {}) {
+  stretch(L, ...a) { return this.says(L.join(' '), () => this.stretch1(L, ...a)); }
+  stretch1(L, x, y, w, h, font, col, share, o = {}) {
     const c = o.ctx || this.c, gap = o.gap ?? 24, tot = share.reduce((a, b) => a + b, 0) || 1, H1 = h - gap * (L.length - 1); let yy = y; c.save(); c.font = font.replace('$', 200); c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.fillStyle = col;
     L.forEach((s, i) => { const m = c.measureText(s), hh = H1 * share[i] / tot; if (hh > 2) { c.save(); c.translate(x, yy + hh); c.scale(w / Math.max(1, m.actualBoundingBoxRight + m.actualBoundingBoxLeft), hh / Math.max(1, m.actualBoundingBoxAscent)); c.fillText(s, m.actualBoundingBoxLeft, 0); c.restore(); } yy += hh + gap; }); c.restore();
   }
   // The clip as a printed halftone: one ink, one paper.
   dots(shot, ink, paper, step = 24, z = 1.15) {
-    shot = part(shot, this.t); const f = this.frame(shot, this.t), c = this.c, nx = Math.ceil(W / step) + 1, ny = Math.ceil(H / step) + 1; this.fill(paper); if (!f) return; let s = this.tmp.dot; if (!s || s.width !== nx) { s = this.tmp.dot = mk(nx, ny); s.getContext('2d', { willReadFrequently: true }); }
+    shot = part(shot, this.t); this.see(shot.clip, 0, 0, W, H); const f = this.frame(shot, this.t), c = this.c, nx = Math.ceil(W / step) + 1, ny = Math.ceil(H / step) + 1; this.fill(paper); if (!f) return; let s = this.tmp.dot; if (!s || s.width !== nx) { s = this.tmp.dot = mk(nx, ny); s.getContext('2d', { willReadFrequently: true }); }
     const q = s.getContext('2d'), k = Math.max(nx / f.w, ny / f.h) * z; q.drawImage(f.src, (nx - f.w * k) / 2, (ny - f.h * k) / 2, f.w * k, f.h * k); const d = q.getImageData(0, 0, nx, ny).data; let lo = 1, hi = 0; for (let i = 0; i < d.length; i += 4) { const l = (d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11) / 255; lo = Math.min(lo, l); hi = Math.max(hi, l); } hi = Math.max(hi, lo + .15); c.fillStyle = ink; c.beginPath();
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const i = (y * nx + x) * 4, l = (((d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11) / 255 - lo) / (hi - lo)) ** .6, r = step * .74 * Math.sqrt(clamp(1.08 - l * 1.15)); if (r > 1) { const X = x * step + (y % 2) * step / 2 - step / 2, Y = y * step; c.moveTo(X + r, Y); c.arc(X, Y, r, 0, 6.3); } } c.fill();
   }
@@ -102,6 +115,7 @@ export class Kit {
     if (o.tint) { c.globalCompositeOperation = o.tint[1]; c.globalAlpha = o.tint[2] ?? 1; c.fillStyle = o.tint[0]; c.fillRect(0, 0, w, h); c.globalAlpha = 1; }
     c.globalCompositeOperation = 'destination-in'; c.drawImage(m, 0, 0, w, h); c.globalCompositeOperation = 'source-over';
     if (o.ring) { let r = this.tmp.ring; const rw = Math.min(w, 420), rh = Math.round(rw * h / w), d = o.ring * rw / W; if (!r || r.width !== rw || r.height !== rh) r = this.tmp.ring = mk(rw, rh); const q = r.getContext('2d'); q.globalCompositeOperation = 'source-over'; q.clearRect(0, 0, rw, rh); for (let i = 0; i < 18; i++) { const a = i * Math.PI / 9, z = d * (.72 + .4 * hash(i)); q.drawImage(m, Math.cos(a) * z, Math.sin(a) * z, rw, rh); } q.globalCompositeOperation = 'source-in'; q.fillStyle = o.edge || '#fffdf6'; q.fillRect(0, 0, rw, rh); c.globalCompositeOperation = 'destination-over'; c.drawImage(r, 0, 0, w, h); c.globalCompositeOperation = 'source-over'; }
+    REC?.subjects.set(l, { clip: shot.clip, box: shot.box ||= f.front ? (shot.clip.box ||= boxOf(m)) : f.mask.box });
     shot.box ||= f.front ? (shot.clip.box ||= boxOf(m)) : f.mask.box; return { src: l, w: f.w, h: f.h, box: shot.box, kind: f.front ? shot.clip.land ? 'sky' : 'person' : f.mask.kind }; // the box stays put for the whole shot, so words do not jitter
   }
   // The subject drawn exactly over where img() put it with the same numbers. Gives back the subject, or null.
@@ -115,7 +129,7 @@ export class Kit {
   }
   // A clip cropped to fill a box (full: always, even when little of it shows). z zoom, dx/dy pan, r tilt, mono, punch (contrast), tint [colour, mode, alpha]
   img(shot, x = 0, y = 0, w = W, h = H, o = {}) {
-    shot = part(shot, this.t); const f = this.frame(shot, this.t), c = this.c; c.save(); c.globalAlpha *= o.a ?? 1;
+    shot = part(shot, this.t); this.see(shot.clip, x, y, w, h, o.a); const f = this.frame(shot, this.t), c = this.c; c.save(); c.globalAlpha *= o.a ?? 1;
     c.beginPath(); o.rad ? c.roundRect(x, y, w, h, o.rad) : c.rect(x, y, w, h); c.clip();
     if (f) {
       const { loose, s } = this.size(shot, f, w, h, o);
@@ -131,6 +145,7 @@ export class Kit {
     c.restore();
   }
   pic(p, x, y, w, h) { // one still, cropped to fill
+    this.see(this.clips?.[p.of], x, y, w, h);
     const s = Math.max(w, h) * this.cv.width / W > 200 ? p.big : p.sm, k = Math.max(w / s.width, h / s.height), sw = w / k, sh = h / k; this.c.drawImage(s, (s.width - sw) / 2, (s.height - sh) / 2, sw, sh, x, y, w, h);
   }
   copy() { const l = this.layer('copy'); l.setTransform(1, 0, 0, 1, 0, 0); l.drawImage(this.cv, 0, 0); return this.tmp.copy; }
@@ -151,12 +166,14 @@ export class Kit {
   grain(a = .16) { const i = Math.floor(this.t * 24), c = this.c; c.save(); c.globalAlpha = a; c.globalCompositeOperation = 'overlay'; for (let y = -512 * hash(i); y < H; y += 512) for (let x = -512 * hash(i + 77); x < W; x += 512) c.drawImage(grain(), x, y, 512, 512); c.restore(); }
   leak(a = .5) { const c = this.c, x = W * (.5 + .7 * Math.sin(this.t * .9)), g = c.createRadialGradient(x, 200, 0, x, 200, 1100); g.addColorStop(0, '#ff8a3c'); g.addColorStop(.5, '#d6452f66'); g.addColorStop(1, '#00000000'); this.fill(g, a, 'screen'); }
   shade(a = .6) { const g = this.c.createLinearGradient(0, H * .5, 0, H); g.addColorStop(0, '#0000'); g.addColorStop(1, '#000'); this.fill(g, a); }
-  text(s, x, y, font, px, col, o = {}) { // one line, shrunk to fit o.max
+  text(s, ...a) { return this.says(s, () => this.text1(s, ...a)); }
+  text1(s, x, y, font, px, col, o = {}) { // one line, shrunk to fit o.max
     const c = this.c; c.save(); c.font = font.replace('$', px); const w = c.measureText(s).width; if (o.max && w > o.max) c.font = font.replace('$', px * o.max / w);
     c.textAlign = o.align || 'center'; c.textBaseline = o.base || 'alphabetic'; c.fillStyle = col; c.translate(x, y); c.rotate(o.r || 0); c.scale(o.s ?? 1, o.s ?? 1); c.globalAlpha *= o.a ?? 1; c.fillText(s, 0, 0); c.restore(); return Math.min(w, o.max || w);
   }
   // Poster block: each line is stretched to the full width, the block is centred in the box.
-  stack(str, x, y, w, h, font, col, o = {}) {
+  stack(str, ...a) { return this.says(str, () => this.stack1(str, ...a)); }
+  stack1(str, x, y, w, h, font, col, o = {}) {
     const c = o.ctx || this.c, L = lines(str); c.save(); c.textBaseline = 'alphabetic'; c.textAlign = 'left';
     const rows = L.map(s => { c.font = font.replace('$', 100); const m = c.measureText(s), px = Math.min(100 * w / Math.max(1, m.width), h * (wide() ? .9 : .62) / Math.max(.4, m.actualBoundingBoxAscent / 100)); return { s, px, w: m.width * px / 100, h: m.actualBoundingBoxAscent * px / 100 }; });
     const gap = o.gap ?? 26, tot = rows.reduce((a, r) => a + r.h, 0), k = Math.min(1, (h - gap * (rows.length - 1)) / tot); let yy = y + (h - tot * k - gap * (rows.length - 1)) / 2;
@@ -213,7 +230,7 @@ export function build(tpl, clips, grid, text, accent, voice, size = shapes.tall,
   if (!tpl.many && !tpl.film && clips.length > shots.length) { // more clips than shots: build again with each shot shared out, no faster than one clip a beat
     const room = z => slots.reduce((r, b) => r + Math.max(1, Math.floor(b / z + .01)), 0); slot = [4, 3, 2, 1.5].find(z => room(z) >= clips.length) || 1; shots = []; scenes = []; used = new Map(); n = 0; slots = []; tpl.build(P);
   }
-  return { tpl, grid, size, shown: tpl.many ? clips.length : new Set(shots.map(s => s.clip)).size, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), land: tpl.land && voice.land, at: Math.max(.1, Math.min(voice.land && tpl.land ? grid.beats[tpl.land(grid.n)] - voice.land : grid.at(4), grid.dur - voice.dur - .3)) } };
+  return { tpl, grid, size, clips, shown: tpl.many ? clips.length : new Set(shots.map(s => s.clip)).size, shots, scenes, accent, voice: voice && { phrases: phrases(voice.words), land: tpl.land && voice.land, at: Math.max(.1, Math.min(voice.land && tpl.land ? grid.beats[tpl.land(grid.n)] - voice.land : grid.at(4), grid.dur - voice.dur - .3)) } };
 }
 const srcTime = (s, t) => { const x = s.in + Math.max(0, t - s.t0) * s.speed, d = s.clip.dur; if (s.hold && isFinite(d)) return Math.min(x, Math.max(0, d - .06)); return isFinite(d) && d > 0 ? x % d : x; };
 
@@ -221,6 +238,8 @@ const srcTime = (s, t) => { const x = s.in + Math.max(0, t - s.t0) * s.speed, d 
 const few = matchMedia('(pointer: coarse)').matches; // phones can only decode a few videos at once
 export class Live {
   constructor(res = 360) { this.res = res; this.els = new Map(); this.demo = new Map(); this.free = []; this.playing = false; }
+  // The words changed but the shots did not: keep the videos that are already open.
+  adopt(old, now) { const a = old?.shots, b = now.shots; if (!a || a.length !== b.length || a.some((s, i) => s.clip !== b[i].clip || Math.abs(s.in - b[i].in) > .001 || Math.abs(s.t0 - b[i].t0) > .001)) return this.drop(); for (const [s, v] of [...this.els]) { const i = a.indexOf(s); this.els.delete(s); b[i].mask = s.mask; b[i].box = s.box; this.els.set(b[i], v); } }
   still(s, t) {
     const { clip } = s;
     if (clip.kind === 'image') { if (s.cut) photoMask(clip); return { src: clip.view, w: clip.view.width, h: clip.view.height, mask: s.cut && clip.cutout }; }

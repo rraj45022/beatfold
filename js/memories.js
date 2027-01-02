@@ -6,7 +6,8 @@ const UNB = '800 $px Unbounded, "Arial Black", sans-serif', OUT = '600 $px Outfi
 const TAU = Math.PI * 2, mix = (a, b, k) => a + (b - a) * k;
 const soft = (c, blur = 40, col = 'rgba(0,0,0,.55)') => { c.shadowColor = col; c.shadowBlur = blur * c.canvas.width / W; };
 // Letters appear one after another, as if typed.
-const typed = (K, s, q, x, y, font, px, col, o = {}) => { const n = Math.floor(clamp(q) * s.length + .001); if (n < 1) return; const c = K.c; c.save(); soft(c, 30); c.font = font.replace('$', px); const w = c.measureText(s).width, k = Math.min(1, (o.max || W * .84) / w); c.translate(x - w * k / 2, y); c.scale(k, k); c.textAlign = 'left'; c.fillStyle = col; c.globalAlpha *= o.a ?? 1; c.fillText(s.slice(0, n), 0, 0); c.restore(); };
+const typed = (K, s, q, ...a) => K.says(s, () => typed1(K, s, q, ...a), q);
+const typed1 = (K, s, q, x, y, font, px, col, o = {}) => { const n = Math.floor(clamp(q) * s.length + .001); if (n < 1) return; const c = K.c; c.save(); soft(c, 30); c.font = font.replace('$', px); const w = c.measureText(s).width, k = Math.min(1, (o.max || W * .84) / w); c.translate(x - w * k / 2, y); c.scale(k, k); c.textAlign = 'left'; c.fillStyle = col; c.globalAlpha *= o.a ?? 1; c.fillText(s.slice(0, n), 0, 0); c.restore(); };
 // Fireworks: a burst every beat from beat `from`, drawn as falling sparks.
 const sparks = (K, q, cols, count = 5) => {
   const c = K.c; c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
@@ -50,7 +51,8 @@ const yearroll = {
       K.fill('#12062a', kind === 1 ? 0 : .3); K.fill('#fff', .55 * clamp(1 - w * 4));
     };
     // The number. Characters that change climb one notch on every beat until the drop.
-    const number = (K, c, q, col, shadow) => {
+    const number = (K, c, q, col, shadow) => K.says('', () => number1(K, c, q, col, shadow), 1, q >= D ? 'to' : 'from');
+    const number1 = (K, c, q, col, shadow) => {
       c.save(); c.font = UNB.replace('$', 300); const ws = b.map((ch, i) => Math.max(c.measureText(ch).width, c.measureText(a[i]).width)), tot = ws.reduce((s, w) => s + w, 0), k = Math.min(1.25 * big, NW / tot), pop = q >= D ? 1 + .22 * Math.exp(-(q - D) * 3.2) : 1 + .012 * K.hit; c.translate(W / 2, NY); c.scale(k * pop, k * pop); c.textAlign = 'center'; c.fillStyle = col; if (shadow) soft(c, 50, 'rgba(20,6,40,.6)');
       const N = D - 4, st = clamp(q - 4, 0, N), r = q >= D ? 1 : .86 * (Math.floor(st) + out((st % 1) * 2.4)) / N; let x = -tot / 2; const g = c.globalAlpha;
       b.forEach((ch, i) => { const X = x + ws[i] / 2, up = out((q - 1.5 - i * .22) * 1.6), SL = 330; x += ws[i]; if (up <= 0) return; const put = (s, y, al) => { if (al > .01) { c.globalAlpha = g * al * clamp(up * 2); const edge = shadow && q >= D ? 18 * clamp((D + 3 - q) * 1.2) : 0; if (edge > .5) { c.lineJoin = 'round'; c.lineWidth = edge; c.strokeStyle = col; c.strokeText(s, X, 105 + y + 140 * (1 - up)); } c.fillText(s, X, 105 + y + 140 * (1 - up)); } };

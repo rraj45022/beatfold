@@ -1,10 +1,11 @@
 import { analyse, grid, makeGrid, bestStart, findDrop, lengthen, demoSong } from './audio.js';
-import { Kit, Live, build, mix, exportVideo, withoutSong, shapes } from './render.js';
+import { Kit, Live, build, record, mix, exportVideo, withoutSong, shapes } from './render.js';
 import { templates } from './templates.js';
 import { demoClips } from './demo.js';
 import { themes, themeOf, words as kitWords, songsFor, findMore } from './kit.js';
 import { songs, voices } from './library.js';
 import { Sample } from './compare.js';
+import { editor } from './edit.js';
 import { align, tidy } from './align.js';
 import { scanVideo, readStills, probe, scanPhoto, photoDate, byDate } from './scan.js';
 
@@ -81,18 +82,19 @@ function hero(ms) {
   sky(ms / 1000); frame++; phones.forEach((p, i) => { if (seen.has(p.cv) && p.far < 2.9 && (p.far < .5 || (frame + i) % 4 === 0)) paint(p, ms / 1000 + p.off); }); // the side ones run slower to save power
 }
 // ---------- player ----------
+let edit = null;
 const kit = new Kit($('view')), live = new Live(540); let ac, bus, nodes = [], t0 = 0, pos = 0, playing = false, pr = null, busy = false;
 const now = () => playing ? Math.max(0, ac.currentTime - t0) : pos;
 function halt() { for (const n of nodes) try { n.stop(); } catch { } nodes = []; }
-function icon() { for (const b of [$('play')]) { b.querySelector('path').setAttribute('d', playing ? PAUSE : PLAY); b.setAttribute('aria-label', playing ? 'Pause' : 'Play'); } $('big').hidden = playing; }
+function icon() { for (const b of [$('play')]) { b.querySelector('path').setAttribute('d', playing ? PAUSE : PLAY); b.setAttribute('aria-label', playing ? 'Pause' : 'Play'); } $('big').hidden = playing || !!edit?.used; }
 function pause() { if (!playing) return; pos = Math.min(now(), pr.grid.dur); playing = false; halt(); icon(); }
 function play(from = pos) {
   if (recorder) return; // the song would end up in the recording
   if (!pr || !st.buffer || busy) return; if (!ac) { ac = new AudioContext(); bus = ac.createDynamicsCompressor(); bus.threshold.value = -3; bus.ratio.value = 12; bus.connect(ac.destination); } ac.resume(); halt(); if (from >= pr.grid.dur - .05) from = 0;
-  const when = ac.currentTime + .06; nodes = mix(ac, bus, { song: st.buffer, voice: st.voice, project: pr }, when, from); t0 = when - from; pos = from; playing = true; icon();
+  const when = ac.currentTime + .06; nodes = mix(ac, bus, { song: st.buffer, voice: st.voice, project: pr }, when, from); t0 = when - from; pos = from; playing = true; edit?.started(); icon();
 }
-const toggle = () => playing ? pause() : play(); $('play').onclick = $('big').onclick = $('view').onclick = toggle;
-$('seek').oninput = e => { if (!pr) return; const was = playing; pause(); pos = e.target.value / 1000 * pr.grid.dur; if (was) play(pos); };
+const toggle = () => playing ? pause() : play(); $('play').onclick = $('big').onclick = toggle;
+$('seek').oninput = e => { if (!pr) return; const was = playing; pause(); edit.close(); pos = e.target.value / 1000 * pr.grid.dur; if (was) play(pos); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 let last = 0;
@@ -101,7 +103,7 @@ function loop(ms) {
   if (!calm) { samples(ms); hero(ms); }
   if (!pr) return; if (playing && now() >= pr.grid.dur) play(0);
   const t = Math.min(now(), pr.grid.dur - .001); live.sync(pr, t, playing);
-  if (seen.has($('view'))) kit.draw(pr, t, live.frame);
+  if (seen.has($('view')) && (playing || !edit.still(ms))) kit.draw(pr, t, live.frame);
   if (playing) $('seek').value = t / pr.grid.dur * 1000; $('clock').textContent = `${mmss(t)} / ${mmss(pr.grid.dur)}`;
 }
 eye.observe($('view')); eye.observe($('sky'));
@@ -127,11 +129,11 @@ $('cancel').onclick = () => onCancel?.();
 const beat = () => { const p = 60 / st.song.bpm; return p < .36 ? 2 * p : p; }, asked = () => st.tpl.film && st.full ? st.tpl.natural(clipsNow(), beat()) * beat() : st.len; // Trip Film is as long as its clips need
 const want = () => st.voice ? Math.max(asked(), st.voice.duration + 10 * 60 / st.song.bpm) : asked(); // room for the voice between the opening and the end card
 const clipsNow = () => st.clips.length ? st.clips : demoClips(st.tpl.demo);
-function rebuild(rewind) {
-  if (!st.song) return; const was = playing, at = now(); pause(); live.drop();
+function rebuild(rewind, words) { // words: only the text has changed
+  if (!st.song) return; const was = playing, at = now(), old = pr; pause(); if (!words) live.drop();
   st.buffer = st.base.buffer; st.song = st.base.song; if (st.auto) st.start = onDrop() ?? st.start;
   if (st.tpl.film) { const need = (st.auto ? st.start : Math.min(st.start, st.song.dur)) + want() + 1; if (need > st.song.dur) { const k = Math.ceil(need / 10) * 10; if (st.base.long?.k !== k) st.base.long = { k, ...lengthen(st.base.buffer, st.base.song, k) }; st.buffer = st.base.long.buffer; st.song = st.base.long.song; } }
-  pr = build(st.tpl, clipsNow(), grid(st.song, st.start, want()), st.text[st.tpl.id], st.accent[st.tpl.id], st.voice && voiceNow(), shapes[st.shape], st.auto ? cue() : 0); st.start = pr.grid.t0; hint(); info();
+  pr = build(st.tpl, clipsNow(), grid(st.song, st.start, want()), st.text[st.tpl.id], st.accent[st.tpl.id], st.voice && voiceNow(), shapes[st.shape], st.auto ? cue() : 0); if (words) live.adopt(old, pr); else edit.close(); edit.row(); st.start = pr.grid.t0; hint(); info();
   pos = rewind ? 0 : Math.min(at, pr.grid.dur); $('seek').value = pos / pr.grid.dur * 1000; if (was) play(pos); wave(); remember();
 }
 // ---------- shape ----------
@@ -149,34 +151,34 @@ async function pick(t) {
 function tabs() { $('tabs').replaceChildren(...templates.map(t => { const b = document.createElement('button'), n = document.createElement('b'), u = document.createElement('span'); n.textContent = t.name; u.textContent = t.use; b.append(n, u); b.setAttribute('aria-pressed', t === st.tpl); b.onclick = () => cover('Loading the template', () => pick(t), { after: 200 }); return b; })); }
 // ---------- steps ----------
 let open = 'clips';
-const stepList = [['style', 'Style', () => st.tpl.name], ['clips', 'Clips', () => st.clips.length ? `${st.clips.length} added` : 'Samples'], ['song', 'Song', () => $('songname').textContent], ['voice', 'Voice', () => st.voiceId === 'own' ? 'Your own' : voices.find(v => v.id === st.voiceId)?.name || 'None'], ['words', 'Words', () => 'Text and colour']];
+const stepList = [['style', 'Style', () => st.tpl.name], ['clips', 'Clips', () => st.clips.length ? `${st.clips.length} added` : 'Samples'], ['song', 'Song', () => $('songname').textContent], ['voice', 'Voice', () => st.voiceId === 'own' ? 'Your own' : voices.find(v => v.id === st.voiceId)?.name || 'None'], ['colour', 'Colour', () => 'Of this style']];
 function openStep(id) { open = id; for (const [k] of stepList) $('p-' + k).hidden = k !== id; steps(); }
 function steps() {
   if (!$('steps').children.length) $('steps').append(...stepList.map(([k, name]) => { const b = document.createElement('button'), n = document.createElement('b'), v = document.createElement('span'); b.id = 'step-' + k; n.textContent = name; b.append(n, v); b.onclick = () => openStep(k); return b; }));
   stepList.forEach(([k, , now], i) => { const b = $('steps').children[i]; b.setAttribute('aria-pressed', k === open); b.lastChild.textContent = now(); });
   const n = stepList[stepList.findIndex(([k]) => k === open) + 1]; $('next').hidden = !n; $('next').textContent = n ? `Next: ${n[1]}` : ''; $('next').onclick = () => { openStep(n[0]); if ($('steps').getBoundingClientRect().top < 0) $('steps').scrollIntoView(); };
 }
-let lag;
 function fields() {
   const id = st.tpl.id;
   // a voice-over's captions replace some of the typed words, so those boxes go away while it is on
   const v = voiceNow(), given = v && v !== own; $('spoken').hidden = !given; $('spoken').textContent = given ? `Captions follow the voice and cannot be edited: “${v.words.map(x => x.w).join(' ')}”` : '';
-  $('words').replaceChildren(...st.tpl.fields.filter(([k]) => !v || !(k in st.tpl.quiet)).map(([k, label]) => { const l = document.createElement('label'), i = document.createElement('input'); i.id = `w-${id}-${k}`; i.value = st.text[id][k]; i.maxLength = 120; i.oninput = () => { st.text[id][k] = i.value; clearTimeout(lag); lag = setTimeout(() => rebuild(), 250); }; l.append(label, i); return l; }));
   $('colours').replaceChildren(...st.tpl.accents.map(c => { const b = document.createElement('button'); b.style.background = c; b.setAttribute('aria-label', `Colour ${c}`); b.setAttribute('aria-pressed', st.accent[id] === c); b.onclick = () => { st.accent[id] = c; fields(); rebuild(); }; return b; }));
 }
 
 // ---------- clips ----------
 function hint() {
-  const n = st.clips.length, room = pr?.shown ?? n, film = !!st.tpl.film; $('placebox').hidden = !film || !n; if (document.activeElement !== $('place')) $('place').value = st.text[st.tpl.id].title ?? ''; $('clipsall').hidden = n < 2; steps();
-  $('cliphint').textContent = !n ? 'These are sample clips. They disappear when you add your own.'  : film ? `${n} added${st.sorted ? ', in the order they were filmed' : ''}. ${room < n ? st.full ? `${n - room} left out, with almost nothing to see. ` : `The best ${room} are used at this length. Choose Full under Song to use them all. ` : ''}The main part of each is picked for you${pr ? `, and the film is ${mmss(Math.round(pr.grid.dur))} long` : ''}. Press ★ on the one for the slow-motion moment${st.clips.some(c => c.kind === 'video') ? ', or ↻ to use another part of a clip' : ''}.` : room < n ? `${n} added. ${st.tpl.name} has room for about the first ${room} at this length. Pick a longer length, or a template that fits them all: ${templates.filter(t => t.many).map(t => t.name).join(', ')}.` : `${n} added. ${st.tpl.tip || 'They play in this order.'}`;
+  const n = st.clips.length, room = pr?.shown ?? n, film = !!st.tpl.film, left = st.clips.filter(c => c.kind === 'demo').length; $('clipsall').hidden = n < 2; steps();
+  $('cliphint').textContent = !n ? 'These are samples. Add your own here, or tap one in the player to change just that one.' : left ? `${left} of ${n} are still samples. Tap them in the player to change them, or add your own here and the samples go away.`  : film ? `${n} added${st.sorted ? ', in the order they were filmed' : ''}. ${room < n ? st.full ? `${n - room} left out, with almost nothing to see. ` : `The best ${room} are used at this length. Choose Full under Song to use them all. ` : ''}The main part of each is picked for you${pr ? `, and the film is ${mmss(Math.round(pr.grid.dur))} long` : ''}. Press ★ on the one for the slow-motion moment${st.clips.some(c => c.kind === 'video') ? ', or ↻ to use another part of a clip' : ''}.` : room < n ? `${n} added. ${st.tpl.name} has room for about the first ${room} at this length. Pick a longer length, or a template that fits them all: ${templates.filter(t => t.many).map(t => t.name).join(', ')}.` : `${n} added. ${st.tpl.tip || 'They play in this order.'}`;
 }
 $('clearclips').onclick = () => { if (busy || reading) return; for (const c of st.clips) if (c.url) URL.revokeObjectURL(c.url); st.clips = []; st.moved = st.sorted = false; clipSay(); clipList(); rebuild(); };
+const thumb = c => {
+  const cv = document.createElement('canvas'); cv.width = 180; cv.height = 240; const x = cv.getContext('2d'); if (c.kind === 'demo') { x.scale(.5, .5); x.translate(0, -80); c.draw(x, 1.5); return cv; }
+  const s = c.view || c.poster; if (s) { const k = Math.max(180 / s.width, 240 / s.height); x.drawImage(s, 90 - s.width * k / 2, 120 - s.height * k / 2, s.width * k, s.height * k); } return cv;
+};
 function clipList() {
-  const own = st.clips.length > 0; hint();
+  const own = st.clips.length > 0; hint(); 
   $('clips').replaceChildren(...clipsNow().map((c, i, all) => {
-    const li = document.createElement('li'), cv = document.createElement('canvas'), n = document.createElement('span'); cv.width = 180; cv.height = 240; const x = cv.getContext('2d');
-    if (c.kind === 'demo') { x.scale(.5, .5); x.translate(0, -80); c.draw(x, 1.5); n.textContent = 'Sample'; }
-    else { const s = c.view || c.poster; if (s) { const k = Math.max(180 / s.width, 240 / s.height); x.drawImage(s, 90 - s.width * k / 2, 120 - s.height * k / 2, s.width * k, s.height * k); } n.textContent = c.kind === 'image' ? 'Photo' : `${c.dur.toFixed(1)} s`; }
+    const li = document.createElement('li'), cv = thumb(c), n = document.createElement('span'); n.textContent = c.kind === 'demo' ? 'Sample' : c.kind === 'image' ? 'Photo' : `${c.dur.toFixed(1)} s`;
     li.append(cv, n);
     if (own) { const d = document.createElement('div'); for (const [t, label, off, fn] of [['«', 'Move to first', i === 0, () => { moved(); all.unshift(all.splice(i, 1)[0]); }], ['‹', 'Move earlier', i === 0, () => { moved(); all.splice(i - 1, 0, all.splice(i, 1)[0]); }], ['›', 'Move later', i === all.length - 1, () => { moved(); all.splice(i + 1, 0, all.splice(i, 1)[0]); }], ['×', 'Remove', false, () => { all.splice(i, 1); if (c.url) URL.revokeObjectURL(c.url); }]]) { const b = document.createElement('button'); b.textContent = t; b.disabled = off; b.setAttribute('aria-label', `${label}: clip ${i + 1}`); b.onclick = () => { if (busy) return; fn(); clipList(); rebuild(); }; d.append(b); } li.append(d);
       if (st.tpl.film) { const u = document.createElement('div'); u.className = 'pickers'; const add = (t, label, on, fn) => { const b = document.createElement('button'); b.textContent = t; b.setAttribute('aria-label', `${label}: clip ${i + 1}`); b.title = label; if (on !== null) b.setAttribute('aria-pressed', on); b.onclick = () => { if (busy) return; fn(); clipList(); rebuild(); }; u.append(b); }; if (c.scan?.curve) add('↻', 'Use another part', null, () => { c.skip = ((c.skip || 0) + 1) % 4; }); add('★', 'Slow-motion moment', !!c.star, () => { const on = !c.star; for (const x of all) x.star = false; c.star = on; }); li.append(u); } }
@@ -186,8 +188,6 @@ function clipList() {
 const moved = () => { st.moved = true; st.sorted = false; };
 // Trip Film tells the trip in order, unless someone has arranged the clips by hand.
 function inOrder() { if (!st.tpl.film || st.moved) return; const r = byDate(st.clips); st.sorted = !!r; if (r) st.clips = r; }
-$('place').oninput = () => { const id = st.tpl.id; st.text[id].title = $('place').value; const w = $(`w-${id}-title`); if (w) w.value = $('place').value; clearTimeout(lag); lag = setTimeout(() => rebuild(), 250); };
-$('place').onfocus = () => $('place').select();
 let uid = 0;
 // Some phones and computers hand over photos with no type, or the wrong one, so look at the bytes and the name too.
 const head = async file => new Uint8Array(await file.slice(0, 32).arrayBuffer());
@@ -255,12 +255,26 @@ async function addFiles(list) {
     await cover(all.length > 1 ? 'Adding your clips' : 'Adding your clip', async () => {
       const got = [], total = st.clips.length + all.length; let next = 0, done = 0, stop = false; const show = () => step(all.length > 1 ? `${done} of ${all.length} ready, finding the best parts` : 'Finding the best part', done / all.length); show(); halted.then(() => { stop = true; });
       const work = async () => { while (next < all.length && !stop) { const i = next++, f = all[i]; try { const c = await readClip(f, total); if (stop) { if (c.url) URL.revokeObjectURL(c.url); return; } got[i] = c; } catch (e) { console.warn('clip not read', e); bad.push({ name: f.name || `file ${i + 1}`, ...(e.probe || { kind: 'photo' }) }); } if (!stop) { done++; show(); } } };
-      await Promise.race([Promise.all([work(), work(), work()]), halted]); stop = true; st.clips.push(...got.filter(Boolean)); inOrder(); // three at a time, kept in the order they were chosen
+      await Promise.race([Promise.all([work(), work(), work()]), halted]); stop = true; if (got.some(Boolean)) st.clips = st.clips.filter(c => c.kind !== 'demo'); st.clips.push(...got.filter(Boolean)); inOrder(); // three at a time, kept in the order they were chosen
     }, { cancel: halt });
   } finally { reading = false; }
   clipList(); rebuild();
   if (bad.length) clipSay(explain(bad));
 }
+// Changes made in the player. Samples that have not been changed stay until they are, so the reel keeps its shape.
+const ownList = () => { if (!st.clips.length) st.clips = clipsNow(); return st.clips; }, placeOf = c => ownList().findIndex(x => x.id === c.id);
+async function replaceClip(old, file) {
+  if (busy || reading) return; clipSay(); reading = true; pause(); live.drop(); const at = pos; let c;
+  try { await cover('Changing it', async () => { c = await readClip(file, Math.max(1, st.clips.length)); }); } catch (e) { console.warn('clip not read', e); openStep('clips'); clipSay(explain([{ name: file.name || 'that file', ...(e.probe || { kind: 'photo' }) }])); } finally { reading = false; }
+  if (c) { const i = placeOf(old); if (i < 0) return; const was = st.clips[i]; c.star = was.star; st.clips[i] = c; if (was.url) URL.revokeObjectURL(was.url); moved(); } clipList(); rebuild(); if (pr) { pos = Math.min(at, pr.grid.dur); $('seek').value = pos / pr.grid.dur * 1000; }
+}
+function swapClips(a, b) { if (busy || reading) return; const i = placeOf(a), j = placeOf(b); if (i < 0 || j < 0) return; [st.clips[i], st.clips[j]] = [st.clips[j], st.clips[i]]; moved(); clipList(); rebuild(); }
+edit = editor({ screen: $('view').parentElement, view: $('view'), chips: $('wordrow'), app: {
+  st, project: () => pr, pos: () => Math.min(now(), pr.grid.dur - .001), playing: () => playing, pause, play, busy: () => busy || reading || !!recorder, voice: () => !!(st.voice && voiceNow()), still: icon,
+  seek(t) { pos = t; $('seek').value = t / pr.grid.dur * 1000; }, draw: () => record(kit, () => kit.draw(pr, Math.min(now(), pr.grid.dur - .001), live.frame)),
+  frame: (s, t) => s.clip.kind !== 'video' ? live.still(s, t) : s.clip.poster && { src: s.clip.poster, w: s.clip.poster.width, h: s.clip.poster.height },
+  retext: () => rebuild(false, true), clips: clipsNow, swap: swapClips, replace: replaceClip, thumb, toVoice() { openStep('voice'); (st.voiceId === 'own' ? $('script') : $('p-voice')).scrollIntoView({ block: 'center' }); if (st.voiceId === 'own') $('script').focus(); }
+} });
 $('files').onclick = e => { e.target.value = ''; }; // lets the same file be picked twice
 $('files').onchange = e => addFiles(e.target.files);
 for (const zone of ['studio', 'templates']) for (const ev of ['dragover', 'dragleave', 'drop']) $(zone).addEventListener(ev, async e => { e.preventDefault(); $('drop').classList.toggle('over', ev === 'dragover'); if (ev === 'drop') { const f = [...e.dataTransfer.files], m = f.find(x => x.type.startsWith('audio/')), c = f.filter(x => x !== m); if (m) loadSong(m); if (c.length) { openStep('clips'); const p = zone === 'templates' && choose(); await addFiles(c); if (zone === 'templates') { await p; $('studio').scrollIntoView(); } } } });
