@@ -8,6 +8,8 @@ Run it: `python3 -m http.server 8000` in this folder, then open http://localhost
 - `js/render.js` drawing kit, preview, sound mix and MP4 export
 - `js/templates.js` the templates. Each is one object: words, colours, `build()` for scenes and `caption()` for spoken words
 - `js/memories.js` the templates that move many pictures at once: Year Roll, Fly Through, Every Moment
+- `js/cuts.js` the templates where words and objects pass behind the subject: Paper Cut, Headliner, Ribbon, Full Deck
+- `js/subject.js` lifts the subject out of a frame: people with MediaPipe Selfie Segmentation, and the skyline where there is open sky
 - `js/compare.js` the two samples at the top of the page, remix and animate
 - `js/film.js` Trip Film: gives every clip its main part (about 4 to 6 seconds), works out how long the film should be, then draws it
 - `js/scan.js` looks through each clip for light, sharpness, shake, movement and colour, finds its best parts, and reads the filming date
@@ -16,7 +18,7 @@ Run it: `python3 -m http.server 8000` in this folder, then open http://localhost
 - `js/kit.js` captions, hashtags and song ideas for a finished reel
 - `js/demo.js` drawn sample footage
 - `assets/` songs and voice-overs made in Invideo (ElevenLabs Music V2.5 and TTS V4); First Fold is our own, made by `demoSong()` in `js/audio.js`
-- `vendor/` Mediabunny (MPL-2.0) and its AAC encoder, built on FFmpeg (LGPL-2.1); heic-to (LGPL-3.0) opens iPhone photos
+- `vendor/` Mediabunny (MPL-2.0) and its AAC encoder, built on FFmpeg (LGPL-2.1); heic-to (LGPL-3.0) opens iPhone photos; `selfie/` is MediaPipe Selfie Segmentation (Apache-2.0), loaded only when a clip needs cutting out
 - `test/align.cjs` caption timing against the six built-in recordings
 - `test/scan.cjs` checks that the scanner picks the good part of clips that are shaky at the start and dark or blurred at the end
 - `test/phone.cjs` pretends to be a phone that can only decode two or three videos at once, then adds clips and makes a video

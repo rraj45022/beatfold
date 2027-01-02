@@ -30,12 +30,12 @@ const demoGrid = makeGrid(Array.from({ length: 33 }, (_, i) => i * 60 / 124));
 const seen = new Set(), eye = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)));
 const phones = templates.map((t, i) => {
   const cv = document.createElement('canvas'); cv.width = 324; cv.height = 576; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${t.name} playing`); $('wheel').append(cv);
-  return { cv, kit: new Kit(cv), live: new Live(300), off: { tripfilm: .9, yearroll: 5.2, flythrough: 1.6, moments: 3, knockout: 9.2, postcard: 4.4, bigdrop: 1.2 }[t.id], pr: build(t, demoClips(t.demo), demoGrid, Object.fromEntries(t.fields.map(([k, , v]) => [k, v])), t.accents[0]) };
+  return { cv, kit: new Kit(cv), live: new Live(300), off: { tripfilm: .9, papercut: 1, headliner: 1.1, ribbon: 1.2, fulldeck: 1.3, yearroll: 5.2, flythrough: 1.6, moments: 3, knockout: 9.2, postcard: 4.4, bigdrop: 1.2 }[t.id], pr: build(t, demoClips(t.demo), demoGrid, Object.fromEntries(t.fields.map(([k, , v]) => [k, v])), t.accents[0]) };
 });
 const paint = (p, t) => p.kit.draw(p.pr, t % demoGrid.dur, p.live.frame);
 
 // The styles sit around a giant record. Turning it brings one to the front and recolours the page.
-const looks = { tripfilm: ['Trip film', '#43d49a', 'finds the best bits of your clips and cuts them into a film'], yearroll: ['New Year', '#ff6a2b', 'counts down to a number full of your photos'], flythrough: ['Recap', '#a98cff', 'flies you down a corridor of your photos'], moments: ['Love and family', '#6cc3f2', 'pulls back from one photo to show them all'], knockout: ['Gym and cars', '#ff4a3d', 'cuts hard on every beat'], postcard: ['Postcards', '#ffc12e', 'turns a trip into stamps, maps and prints'], bigdrop: ['Shop and launch', '#ff6fa8', 'shows off your product and your offer'] };
+const looks = { tripfilm: ['Trip film', '#43d49a', 'finds the best bits of your clips and cuts them into a film'], papercut: ['Cut paper', '#3fa7bd', 'cuts you out and sets huge words behind you on torn paper'], headliner: ['On camera', '#ff7a4f', 'stands giant words behind whoever is in the shot'], ribbon: ['Introduce yourself', '#b9dc3c', 'winds a ribbon with your words round you'], fulldeck: ['Parties and wins', '#62b4d6', 'deals your clips as playing cards in the sky'], yearroll: ['New Year', '#ff6a2b', 'counts down to a number full of your photos'], flythrough: ['Recap', '#a98cff', 'flies you down a corridor of your photos'], moments: ['Love and family', '#6cc3f2', 'pulls back from one photo to show them all'], knockout: ['Gym and cars', '#ff4a3d', 'cuts hard on every beat'], postcard: ['Postcards', '#ffc12e', 'turns a trip into stamps, maps and prints'], bigdrop: ['Shop and launch', '#ff6fa8', 'shows off your product and your offer'] };
 const N = templates.length; let front = templates.indexOf(st.tpl), spin = front, held = null, idle = !calm, turnedAt = performance.now();
 const wrap = k => ((k + N / 2) % N + N) % N - N / 2, small = () => innerWidth < 700, wheelOf = () => small() ? [620, 24] : [1100, 15.5]; // radius, degrees between styles
 function place() {
@@ -405,7 +405,7 @@ $('quiet').onclick = async () => { $('quiet').disabled = true; $('quietmsg').tex
 
 // ---------- start ----------
 tabs(); fields(); clipList(); picks(); icon(); turnTo(front); place(); shape(st.shape);
-const fonts = Promise.race([Promise.all(['400 80px Anton', '700 80px Caveat', '800 80px Unbounded', '800 80px Syne', 'italic 400 80px "Instrument Serif"', '600 80px Outfit', '400 80px "DM Serif Display"', '400 80px "Dela Gothic One"', '800 80px "Barlow Condensed"', '600 80px "Barlow Condensed"'].map(f => document.fonts.load(f, 'ABC 30%').catch(() => { }))), new Promise(r => setTimeout(r, 4000))]);
+const fonts = Promise.race([Promise.all(['400 80px Anton', '400 80px "League Gothic"', '500 80px Outfit', '800 80px Outfit', '700 80px Caveat', '800 80px Unbounded', '800 80px Syne', 'italic 400 80px "Instrument Serif"', '600 80px Outfit', '400 80px "DM Serif Display"', '400 80px "Dela Gothic One"', '800 80px "Barlow Condensed"', '600 80px "Barlow Condensed"'].map(f => document.fonts.load(f, 'ABC 30%').catch(() => { }))), new Promise(r => setTimeout(r, 4000))]);
 fonts.then(() => { ways.forEach(w => w.s.draw(2.05)); phones.forEach(p => paint(p, p.off)); sky(.05); requestAnimationFrame(loop); });
 useBuiltIn(st.tpl.song).then(() => { if (!playing) pos = 2.4; });
 window.beatfold = { st, get project() { return pr; } }; // for tests

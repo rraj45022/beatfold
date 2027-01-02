@@ -4,6 +4,7 @@
 import { W, H, tall, wide, vy, out, inout, back, clamp, hash, lines, words, on, lum } from './render.js';
 import { memories } from './memories.js';
 import { tripfilm } from './film.js';
+import { cuts } from './cuts.js';
 
 
 // ------------------------------------------------------------------ Knockout
@@ -215,4 +216,4 @@ const bigdrop = {
       const u = back((q - 1.9) * 2) * (1 + .05 * K.hit); if (q > 1.9) { c.save(); c.translate(W / 2, 1620); c.scale(u, u); c.fillStyle = B; c.beginPath(); c.roundRect(-420, -92, 840, 184, 92); c.fill(); K.text(F.cta.toUpperCase(), 0, 8, DELA, 84, iB, { max: 720, base: 'middle' }); c.restore(); } }); });
   }
 };
-export const templates = [tripfilm, ...memories, postcard, knockout, bigdrop]; // travel and memories first
+export const templates = [tripfilm, ...cuts, ...memories, postcard, knockout, bigdrop]; // travel first, then the cut-out ones

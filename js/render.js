@@ -1,6 +1,7 @@
 // Drawing kit shared by every template. The stage is 1080 x 1920 unless another shape is chosen.
 // W and H follow the project being built or drawn, so scenes that use them fill any shape.
 import { bestIn } from './scan.js';
+import { maskNow, maskSoon, photoMask, boxOf } from './subject.js';
 export let W = 1080, H = 1920;
 export const shapes = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080], feed: [1080, 1350] };
 const stage = ([w, h]) => { W = w; H = h; };
@@ -53,10 +54,13 @@ export class Kit {
     c.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
     const p = this.g.pos(t); this.p = p; this.hit = Math.exp(-(t - this.g.at(Math.floor(p))) * 9); // 1 on the beat, then decays
+    this.said = this.saying(project, t);
     for (const s of project.scenes) if (p >= s.from && p < s.to) { c.save(); s.draw(this, p - s.from, s.to - s.from); c.restore(); }
     const v = project.voice, u = v && t - v.at;
-    if (v && u >= 0) { const ph = v.phrases.findLast(x => u >= x[0].a - .06); if (ph && u < ph.end) { c.save(); const mid = project.tpl.middle; this.at(mid ? [0, 760, 1080, 400] : [0, 1190, 1080, 430], [0, .62, 1, .36], mid ? [0, .3, 1, .4] : [0, .6, 1, .38], () => project.tpl.caption(this, ph, ph.findLastIndex(w => u >= w.a - .06), u, project.accent, v.phrases.indexOf(ph))); c.restore(); } }
+    if (v && u >= 0 && project.tpl.caption) { const ph = v.phrases.findLast(x => u >= x[0].a - .06); if (ph && u < ph.end) { c.save(); const mid = project.tpl.middle; this.at(mid ? [0, 760, 1080, 400] : [0, 1190, 1080, 430], [0, .62, 1, .36], mid ? [0, .3, 1, .4] : [0, .6, 1, .38], () => project.tpl.caption(this, ph, ph.findLastIndex(w => u >= w.a - .06), u, project.accent, v.phrases.indexOf(ph))); c.restore(); } }
   }
+  // The phrase being spoken, for templates that build their scenes around it: its words, and how long ago each was said.
+  saying(project, t) { const v = project.voice; if (!v) return null; const u = t - v.at, ph = v.phrases.findLast(x => u >= x[0].a - .06); return ph && u < ph.end ? { words: ph.map(w => w.w), ago: ph.map(w => u - w.a + .06), n: v.phrases.indexOf(ph) } : { words: [], ago: [], n: -1 }; }
   // Draws fn, laid out for the upright stage, so that its box d = [x, y, w, h] fits a box of a wide or a squarer stage (shares of the stage).
   at(d, w, other, fn) {
     if (tall()) return fn(); const was = [W, H], c = this.c, b = wide() ? w : other, s = Math.min(b[2] * W / d[2], b[3] * H / d[3]); c.save(); c.translate(b[0] * W + (b[2] * W - d[2] * s) / 2, b[1] * H + (b[3] * H - d[3] * s) / 2); c.scale(s, s); c.translate(-d[0], -d[1]); stage(shapes.tall);
@@ -82,12 +86,39 @@ export class Kit {
     }
   }
   fill(col, a = 1, mode = 'source-over', x = 0, y = 0, w = W, h = H) { const c = this.c; c.save(); c.globalAlpha *= a; c.globalCompositeOperation = mode; c.fillStyle = col; c.fillRect(x, y, w, h); c.restore(); }
+  size(shot, f, w, h, o) { // how large a clip is drawn in a box
+    const k = clamp((this.t - shot.t0) / (shot.t1 - shot.t0)), z = (o.z ?? 1) * (shot.clip.kind === 'image' ? 1.02 + .1 * k : 1), fit = Math.min(w / f.w, h / f.h), fill = Math.max(w / f.w, h / f.h), loose = !tall() && !o.full && w > 300 && fit / fill < .5;
+    return { loose, s: (loose ? Math.min(fill, fit * 1.25) : fill) * z };
+  }
+  // Only the subject of a clip, on nothing: { src, w, h, box, kind }, or null if it has none. person: leave out the land below
+  // the sky. ring: a paper edge that wide (stage units at scale 1). mono, tint and punch as in img().
+  subject(shot, o = {}) {
+    shot = part(shot, this.t); const f = this.frame(shot, this.t); if (!f) return null;
+    const m = f.front || (o.person && f.mask?.person) || f.mask?.all; if (!m) return null;
+    const k = Math.min(1, Math.max(this.cv.width, this.cv.height) * 1.1 / Math.max(f.w, f.h)), w = Math.max(2, Math.round(f.w * k)), h = Math.max(2, Math.round(f.h * k)), name = 'cut' + (o.key || ''); let l = this.tmp[name]; if (!l || l.width !== w || l.height !== h) l = this.tmp[name] = mk(w, h);
+    const c = l.getContext('2d'); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.clearRect(0, 0, w, h); c.imageSmoothingQuality = 'high'; c.drawImage(f.src, 0, 0, w, h);
+    if (o.punch) { c.globalAlpha = o.punch; c.globalCompositeOperation = 'soft-light'; c.drawImage(f.src, 0, 0, w, h); c.globalAlpha = 1; }
+    if (o.mono) { c.globalCompositeOperation = 'saturation'; c.fillStyle = '#808080'; c.fillRect(0, 0, w, h); }
+    if (o.tint) { c.globalCompositeOperation = o.tint[1]; c.globalAlpha = o.tint[2] ?? 1; c.fillStyle = o.tint[0]; c.fillRect(0, 0, w, h); c.globalAlpha = 1; }
+    c.globalCompositeOperation = 'destination-in'; c.drawImage(m, 0, 0, w, h); c.globalCompositeOperation = 'source-over';
+    if (o.ring) { let r = this.tmp.ring; const rw = Math.min(w, 420), rh = Math.round(rw * h / w), d = o.ring * rw / W; if (!r || r.width !== rw || r.height !== rh) r = this.tmp.ring = mk(rw, rh); const q = r.getContext('2d'); q.globalCompositeOperation = 'source-over'; q.clearRect(0, 0, rw, rh); for (let i = 0; i < 18; i++) { const a = i * Math.PI / 9, z = d * (.72 + .4 * hash(i)); q.drawImage(m, Math.cos(a) * z, Math.sin(a) * z, rw, rh); } q.globalCompositeOperation = 'source-in'; q.fillStyle = o.edge || '#fffdf6'; q.fillRect(0, 0, rw, rh); c.globalCompositeOperation = 'destination-over'; c.drawImage(r, 0, 0, w, h); c.globalCompositeOperation = 'source-over'; }
+    shot.box ||= f.front ? (shot.clip.box ||= boxOf(m)) : f.mask.box; return { src: l, w: f.w, h: f.h, box: shot.box, kind: f.front ? shot.clip.land ? 'sky' : 'person' : f.mask.kind }; // the box stays put for the whole shot, so words do not jitter
+  }
+  // The subject drawn exactly over where img() put it with the same numbers. Gives back the subject, or null.
+  cut(shot, x = 0, y = 0, w = W, h = H, o = {}) {
+    const s = this.subject(shot, o); if (!s) return null; const p = part(shot, this.t), { s: k } = this.size(p, s, w, h, o), c = this.c; c.save(); c.globalAlpha *= o.a ?? 1; if (o.clip) { c.beginPath(); c.rect(x, y, w, h); c.clip(); } c.translate(x + w / 2 + (o.dx || 0), y + h / 2 + (o.dy || 0)); c.rotate(o.r || 0); if (o.flip) c.scale(-1, 1); c.drawImage(s.src, -s.w * k / 2, -s.h * k / 2, s.w * k, s.h * k); c.restore(); return s;
+  }
+  // Where the subject is on the stage once img() has drawn the clip with these numbers: { top, left, right, kind }, or null.
+  spot(shot, x = 0, y = 0, w = W, h = H, o = {}) {
+    const p = part(shot, this.t), f = this.frame(p, this.t), box = p.box || f?.mask?.box || (f?.front && (p.clip.box ||= boxOf(f.front))); if (!box || !f) return null; const { s } = this.size(p, f, w, h, { ...o, z: o.z0 ?? o.z }), X = v => x + w / 2 + (v - .5) * f.w * s, Y = v => y + h / 2 + (v - .5) * f.h * s;
+    return { top: Y(box[1]), left: X(o.flip ? 1 - box[2] : box[0]), right: X(o.flip ? 1 - box[0] : box[2]), kind: f.front ? p.clip.land ? 'sky' : 'person' : f.mask?.kind };
+  }
   // A clip cropped to fill a box (full: always, even when little of it shows). z zoom, dx/dy pan, r tilt, mono, punch (contrast), tint [colour, mode, alpha]
   img(shot, x = 0, y = 0, w = W, h = H, o = {}) {
     shot = part(shot, this.t); const f = this.frame(shot, this.t), c = this.c; c.save(); c.globalAlpha *= o.a ?? 1;
     c.beginPath(); o.rad ? c.roundRect(x, y, w, h, o.rad) : c.rect(x, y, w, h); c.clip();
     if (f) {
-      const k = clamp((this.t - shot.t0) / (shot.t1 - shot.t0)), z = (o.z ?? 1) * (shot.clip.kind === 'image' ? 1.02 + .1 * k : 1), fit = Math.min(w / f.w, h / f.h), fill = Math.max(w / f.w, h / f.h), loose = !tall() && !o.full && w > 300 && fit / fill < .5, s = (loose ? Math.min(fill, fit * 1.25) : fill) * z;
+      const { loose, s } = this.size(shot, f, w, h, o);
       if (loose) { // an upright picture in a wide box: show nearly all of it, over a soft copy of itself
         const b = this.tmp.soft ||= mk(48, 48); const q = b.getContext('2d'); q.imageSmoothingQuality = 'high'; const cw = Math.min(f.w, f.h * w / h), ch = cw * h / w; q.drawImage(f.src, (f.w - cw) / 2, (f.h - ch) / 2, cw, ch, 0, 0, 48, 48); const b2 = this.tmp.softer ||= mk(9, 9), q2 = b2.getContext('2d'); q2.imageSmoothingQuality = 'high'; q2.drawImage(b, 0, 0, 9, 9); q.drawImage(b2, 0, 0, 48, 48); c.imageSmoothingQuality = 'high'; c.drawImage(b, x - w * .06, y - h * .06, w * 1.12, h * 1.12); c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(x, y, w, h);
       }
@@ -158,6 +189,7 @@ export function mix(ctx, dest, { song, voice, project }, when, from = 0) {
   if (v && from < z) { const n = ctx.createBufferSource(), h = ctx.createGain(); n.buffer = voice; h.gain.value = 1.3; n.connect(h).connect(dest); n.start(at(Math.max(a, from)), Math.max(0, from - a)); nodes.push(n); } return nodes;
 }
 
+export const cutout = s => { for (const p of s.parts || [s]) p.cut = true; return s; }; // asks for the subject of a shot
 export function build(tpl, clips, grid, text, accent, voice, size = shapes.tall, cue = 0) {
   stage(size);
   if (voice) text = { ...text, ...tpl.quiet }; // the template's own running text makes room for the captions
@@ -191,9 +223,10 @@ export class Live {
   constructor(res = 360) { this.res = res; this.els = new Map(); this.demo = new Map(); this.free = []; this.playing = false; }
   still(s, t) {
     const { clip } = s;
-    if (clip.kind === 'image') return { src: clip.view, w: clip.view.width, h: clip.view.height };
+    if (clip.kind === 'image') { if (s.cut) photoMask(clip); return { src: clip.view, w: clip.view.width, h: clip.view.height, mask: s.cut && clip.cutout }; }
     let d = this.demo.get(clip.id); if (!d) { d = mk(this.res, Math.round(this.res * clip.h / clip.w)); this.demo.set(clip.id, d); }
-    const c = d.getContext('2d'), k = this.res / clip.w; c.setTransform(k, 0, 0, k, 0, 0); clip.draw(c, srcTime(s, t)); return { src: d, w: d.width, h: d.height };
+    const c = d.getContext('2d'), k = this.res / clip.w; c.setTransform(k, 0, 0, k, 0, 0); clip.draw(c, srcTime(s, t)); if (!s.cut || !clip.front) return { src: d, w: d.width, h: d.height };
+    let e = this.demo.get(clip.id + '/front'); if (!e) { e = mk(d.width, d.height); this.demo.set(clip.id + '/front', e); } const q = e.getContext('2d'); q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, e.width, e.height); q.setTransform(k, 0, 0, k, 0, 0); clip.front(q, srcTime(s, t)); return { src: d, w: d.width, h: d.height, front: e };
   }
   sync(project, t, playing) { // get the video elements that are about to be needed in place
     const want = project.shots.filter(s => s.clip.kind === 'video' && t > s.t0 - (few ? .7 : 1.1) && t < s.t1 + .02).slice(0, few ? 3 : 8);
@@ -212,7 +245,7 @@ export class Live {
   }
   frame = (s, t) => {
     if (s.clip.kind !== 'video') return this.still(s, t);
-    const v = this.els.get(s); if (v && v.readyState >= 2 && v.videoWidth) return { src: v, w: v.videoWidth, h: v.videoHeight };
+    const v = this.els.get(s); if (v && v.readyState >= 2 && v.videoWidth) { if (s.cut && !v.seeking) maskSoon(s, v, v.videoWidth, v.videoHeight); return { src: v, w: v.videoWidth, h: v.videoHeight, mask: s.mask }; }
     return s.clip.poster && { src: s.clip.poster, w: s.clip.poster.width, h: s.clip.poster.height };
   };
   drop() { for (const v of [...this.els.values(), ...this.free]) { v.pause(); v.removeAttribute('src'); v.load(); } this.els.clear(); this.free = []; }
@@ -220,7 +253,7 @@ export class Live {
 
 // ---- frame sources: export, exact to the frame ----
 export class Exact extends Live {
-  constructor(mb, project, fps) { super(1080); this.mb = mb; this.project = project; this.fps = fps; this.open = new Map(); this.now = new Map(); this.inputs = new Map(); }
+  constructor(mb, project, fps) { super(1080); this.mb = mb; this.project = project; this.fps = fps; this.open = new Map(); this.now = new Map(); this.inputs = new Map(); this.found = new Map(); }
   async track(clip) {
     if (!this.inputs.has(clip)) this.inputs.set(clip, (async () => {
       try {
@@ -259,8 +292,11 @@ export class Exact extends Live {
       }
       else { const { v } = o; await new Promise(r => { const done = () => { clearTimeout(k); r(); }, k = setTimeout(done, 1500); v.onseeked = done; v.currentTime = srcTime(s, t) + .001; }); this.now.set(s, { src: v, w: v.videoWidth, h: v.videoHeight }); }
     }
+    for (const s of this.project.shots) if (s.cut && t > s.t0 - .05 && t < s.t1 + .05) { // the subject of every shot that needs one, found on this exact frame
+      if (s.clip.kind === 'image') await photoMask(s.clip); const n = s.clip.kind === 'video' && this.now.get(s); if (!n || n.mask) continue; n.mask = this.found.get(s)?.src === n.src && this.open.get(s)?.held ? this.found.get(s).mask : await maskNow(n.src, n.w, n.h, this.found.get(s)?.mask); this.found.set(s, { src: n.src, mask: n.mask });
+    }
   }
-  frame = (s, t) => s.clip.kind === 'video' ? this.now.get(s) : this.now.get(s) || this.still(s, t);
+  frame = (s, t) => { if (s.clip.kind === 'video') return this.now.get(s); const n = this.now.get(s); return n ? { ...n, mask: s.cut && s.clip.cutout } : this.still(s, t); };
   async close() { for (const o of this.open.values()) await o.it?.return?.(); for (const p of this.inputs.values()) (await p)?.input.dispose(); }
 }
 
